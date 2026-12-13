@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#0c0a23" />
+    <title>ShooterFlow 2.5 — Outbreak</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <canvas id="effects"></canvas>
+    <div id="shade"></div>
+    <main id="menu">
+      <h1 aria-label="Shooter Flow"><span>SHOOTER</span><strong>FLOW</strong><i></i></h1>
+      <div id="skins" role="group" aria-label="Character skins">
+        <button data-act="skin-outbreak"><i data-icon="skull"></i>Soldiers vs Zombies</button>
+        <button data-act="skin-robots"><i data-icon="bolt"></i>Robots vs Robots</button>
+      </div>
+      <button id="commander" data-act="commanders" aria-label="Select commander and skills"></button>
+      <section id="difficulty" aria-label="Difficulty">
+        <div class="difficultyCaption">Difficulty <span id="difficultyStats" aria-live="polite"></span></div>
+        <div id="presets" role="group" aria-label="Choose difficulty"></div>
+      </section>
+      <div id="modes">
+        <button class="mode primary" data-act="campaign">
+          <i data-icon="flag"></i><span>Campaign<small id="levelLabel">Level 01 · Neon Causeway</small></span
+          ><i data-icon="play"></i>
+        </button>
+        <button class="mode expedition" data-act="expedition">
+          <i data-icon="route"></i
+          ><span>Expedition<small id="expLabel">Choose a route · 3 sectors</small></span
+          ><i data-icon="arrow"></i>
+        </button>
+        <button class="mode violet" data-act="endless">
+          <i data-icon="infinite"></i><span>Endless<small>Survive endless waves</small></span
+          ><i data-icon="arrow"></i>
+        </button>
+        <button class="mode red" data-act="rush">
+          <i data-icon="skull"></i><span>Boss Rush<small>Defeat 5 bosses</small></span
+          ><i data-icon="arrow"></i>
+        </button>
+      </div>
+      <footer>
+        <button data-act="shop"><i data-icon="up"></i>Upgrades<b id="dot"></b></button>
+        <button data-act="evolutions"><i data-icon="evolve"></i>Evolutions</button>
+        <button data-act="help" aria-label="How to play"><i data-icon="pad"></i>Help</button>
+      </footer>
+    </main>
+    <div id="toolbar">
+      <div class="wallet"><i data-icon="coin"></i><span id="coins">0</span></div>
+      <button data-act="mute" title="Toggle sound (M)" aria-label="Toggle sound">
+        <i id="sound" data-icon="sound"></i>
+      </button>
+      <button data-act="settings" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+      <button data-act="full" title="Fullscreen (F)" aria-label="Fullscreen"><i data-icon="full"></i></button>
+      <button data-act="pause" id="pause" hidden title="Pause (Esc)" aria-label="Pause">
+        <i data-icon="pause"></i>
+      </button>
+    </div>
+    <section id="hud" hidden>
+      <div id="readout">
+        <div id="score">
+          <span>Score<b id="runPreset"></b></span><strong id="points">0</strong>
+        </div>
+        <div id="rank">
+          <strong id="rankLevel"></strong>
+          <div>
+            <span id="xpText"></span>
+            <div class="meter"><div id="xpFill"></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="combo" hidden>
+        <div id="comboValue"></div>
+        <div class="meter"><div id="comboFill"></div></div>
+      </div>
+      <div id="draft" hidden role="group" aria-label="Choose a power-up">
+        <div class="draftTitle"><span>Level up</span><small id="bank"></small></div>
+        <div id="offers"></div>
+      </div>
+      <div id="perks"></div>
+      <div id="progress">
+        <div id="stage">
+          <i id="stageIcon"></i><span id="stageName"></span><strong id="distance"></strong>
+        </div>
+        <div class="meter"><div></div></div>
+      </div>
+      <button id="loadout" data-act="cycle" title="Cycle collected weapons (Q / E)"></button>
+      <div id="evolution" role="status" hidden></div>
+      <button id="ability" data-act="ability">
+        <i></i>
+        <div>
+          <strong></strong>
+          <div class="meter"><div></div></div>
+          <small></small>
+        </div>
+        <kbd>Space</kbd>
+      </button>
+      <div id="team">
+        <i data-icon="squad"></i>
+        <div>
+          <span>Squad</span> <b id="soldiers"></b>
+          <div class="meter"><div id="squadFill"></div></div>
+        </div>
+      </div>
+      <div id="intro" hidden></div>
+      <div id="toast"></div>
+      <div id="danger">Dodge!</div>
+    </section>
+    <div id="finish" hidden>
+      <strong></strong><button data-act="skip">Skip <kbd>Enter</kbd></button>
+    </div>
+    <div id="modal" hidden>
+      <section role="dialog" aria-modal="true" aria-labelledby="heading" id="panel"></section>
+    </div>
+    <div id="notice" hidden></div>
+    <script src="vendor/three.min.js"></script>
+    <script src="game.js"></script>
+    <script src="models.js"></script>
+    <script src="outbreak.js"></script>
+    <script src="landscape.js"></script>
+    <script src="view.js"></script>
+    <script src="audio.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

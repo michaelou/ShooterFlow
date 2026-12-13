@@ -1,0 +1,16 @@
+{
+  "name": "shooterflow",
+  "version": "2.5.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/game.test.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "test:balance": "node tests/balance.cjs",
+    "test:weapons": "node tests/weapons.cjs",
+    "format": "prettier --write --print-width 110 --single-quote *.js *.css index.html tests/*.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0",
+    "prettier": "3.6.2"
+  }
+}
