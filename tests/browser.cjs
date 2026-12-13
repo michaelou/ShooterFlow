@@ -109,6 +109,9 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('.foe').count(), 7);
     assert.equal(await page.locator('.foe strong').first().textContent(), 'Zombie');
     await shot('enemies');
+    await click('tactics');
+    assert.equal(await page.locator('.tactic').count(), 10);
+    await shot('tactics');
     await click('bosses');
     assert.equal(await page.locator('.foe').count(), 5);
     assert.deepEqual(await page.locator('.foe strong').allTextContents(), [
@@ -132,6 +135,12 @@ const assert = require('node:assert/strict');
     await click('full');
     await page.waitForFunction(() => !document.fullscreenElement);
     await click('campaign');
+    assert.equal(await page.locator('.levels button').count(), 25);
+    await click('level25');
+    assert.ok(await page.locator('[data-act=start]').isDisabled());
+    await shot('lockedFinale');
+    await click('level1');
+    await click('start');
     await page.keyboard.down('KeyD');
     await page.waitForFunction(() => run.x > 2);
     await page.keyboard.up('KeyD');
@@ -252,6 +261,10 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(() => dialog === 'end');
     await page.waitForFunction(() => $('finalScore').textContent === format(run.score));
     await shot('results');
+    await page.locator('.report summary').click();
+    assert.equal(await page.locator('.reportGrid section:first-child div').count(), 6);
+    await shot('breakdown');
+    await page.locator('.report summary').click();
     assert.equal(await page.locator('.metrics div').count(), 9);
     assert.ok(
       await page.evaluate(
@@ -294,6 +307,33 @@ const assert = require('node:assert/strict');
     await click('difficulty-nightmare');
     await click('endless');
     assert.equal(await page.evaluate(() => run.mode), 1);
+    await page.evaluate(() => {
+      run.reset(0, 4);
+      run.cycle = run.duration / 2;
+      run.nextWave = run.nextBarrel = run.nextGate = Infinity;
+      run.gates = ['evolution', 'cursed'].map((kind, i) => ({
+        kind,
+        value: 1,
+        x: i * 6 - 3,
+        w: 6,
+        z: 14,
+        flash: 0,
+      }));
+      run.squad = 7;
+      for (const x of [-4, -2, 2, 4]) run.mutate(run.spawnEnemy(x, 24, 2), x > 0 ? 'regen' : 'armored');
+    });
+    await page.waitForFunction(() => run.mini?.z <= 17);
+    await shot('tactical');
+    await page.evaluate(() => run.damage(run.mini, 1e9));
+    await page.waitForFunction(() => run.legendDraft && !$('draft').hidden);
+    assert.equal(await page.locator('.legend .tier3').count(), 3);
+    const tacticalTime = await page.evaluate(() => run.time);
+    await page.waitForTimeout(240);
+    await shot('legend');
+    assert.ok((await page.evaluate(() => run.time)) > tacticalTime);
+    await click('pick0');
+    assert.equal(await page.evaluate(() => run.rank), 1);
+    await page.evaluate(() => run.reset(1, 1));
     await page.evaluate(() => {
       run.squad = 15;
       run.gates = [
@@ -480,7 +520,7 @@ const assert = require('node:assert/strict');
     );
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    for (let n = 1; n <= 10; n++) {
+    for (let n = 1; n <= 25; n++) {
       await page.evaluate((n) => {
         start(0, n);
         run.squad = 6;
@@ -494,13 +534,69 @@ const assert = require('node:assert/strict');
       }, n);
       await page.waitForFunction((n) => scene.theme === n - 1 && run.time > 0.13, n);
       assert.ok(await page.evaluate(() => scene.batches.every((b) => b.count <= b.instanceMatrix.count)));
-      if ([3, 7, 10].includes(n)) await shot('stage' + n);
+      if (n > 10) {
+        assert.ok(
+          await page.evaluate(
+            () => scene.scenery.reduce((sum, b) => sum + b.count, 0) === 20 && scene.motes.count === 96,
+          ),
+        );
+      }
+      if ([3, 7, 10, 11, 13, 15, 16, 19, 20, 21, 22, 25].includes(n)) await shot('stage' + n);
+      if (n === 10) {
+        await page.evaluate(() => run.finish(true));
+        await page.waitForFunction(() => dialog === 'end');
+        assert.equal(await page.locator('#heading').textContent(), 'Level cleared');
+        await click('next');
+        assert.equal(await page.evaluate(() => run.level), 11);
+      }
+      if ([12, 18, 24].includes(n)) {
+        await page.evaluate(() => {
+          run.warning = null;
+          run.regionStrike();
+          drawHud();
+        });
+        await page.waitForFunction(() => $('danger').textContent.includes(run.region.hazard));
+        await shot('hazard' + n);
+        await click('pause');
+        const timer = await page.evaluate(() => run.warning.time);
+        await page.waitForTimeout(80);
+        assert.equal(await page.evaluate(() => run.warning.time), timer);
+        await click('resume');
+        await page.waitForFunction(() => scene.terrain?.life > 0);
+        await shot('impact' + n);
+      }
     }
     await page.evaluate(() => run.finish(true));
     await page.waitForFunction(() => dialog === 'end');
     assert.equal(await page.locator('#heading').textContent(), 'Campaign cleared');
     assert.equal(await page.evaluate(() => $('finalScore').textContent === format(run.score)), true);
+    assert.equal(await page.locator('[data-act=next]').count(), 0);
     await click('home');
+    await page.reload();
+    await page.waitForFunction(() => scene?.width);
+    await click('campaign');
+    assert.equal(await page.evaluate(() => data.levels), 25);
+    assert.ok(await page.evaluate(() => data.grades[data.preset][24]));
+    await shot('atlas');
+    await click('level16');
+    await shot('emberMap');
+    await click('close');
+    await click('skin-robots');
+    await click('campaign');
+    await click('level22');
+    await click('start');
+    await page.waitForFunction(() => scene.theme === 21 && run.time > 0.3);
+    await shot('twinMoons');
+    await click('pause');
+    await click('home');
+    await click('skin-outbreak');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await click('campaign');
+    await click('level11');
+    await shot('smallMap');
+    assert.ok(await page.evaluate(() => $('panel').scrollWidth <= $('panel').clientWidth));
+    await click('close');
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => {
       data.mastery[2] = 1000;
     });

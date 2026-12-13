@@ -1,8 +1,43 @@
-# ShooterFlow 2.5 — Outbreak
+# ShooterFlow 2.7 — Beyond the Horizon
 
 Double-click **launch.bat** on Windows or open **index.html** directly in Chrome or Edge with WebGL enabled. Extract the whole ZIP before launching. Keep the vendor folder beside the HTML file. The game runs offline without Node.js, a server, or an account.
 
-## New in 2.5
+## New in 2.7
+
+Campaign now spans **25 stages in five regions**. Select **Campaign** and choose any numbered tile to preview the landscape, boss and regional challenge. Press **Play level** to start an unlocked stage. Clearing a stage unlocks the next one on every difficulty. Level 25 is the finale.
+
+| Stages | Region | What to watch for |
+| --- | --- | --- |
+| 01–05 | Neon Coast | Build your squad and learn the five boss patterns. |
+| 06–10 | Afterglow | Look for a wider passage every fourth wave. |
+| 11–15 | Frostlands | Armored packs advance through snow and ice. Icefall marks your current lane before the crystals land. |
+| 16–20 | Ember Peaks | Explosive enemies can take out a cluster. Lava Surge opens two vents at once. |
+| 21–25 | Starfall | Prioritize summoners. Rift Collapse leaves a single safe gap between two walls. The gap changes with each attack. |
+
+Regional hazards can cost two soldiers. Move the center marker clear of the red lanes before the countdown ends. A shield can absorb a strike. Hazards pause during mini-boss and final boss fights. The new scenery, weather and effects run locally in both skins. The five existing bosses return in each region.
+
+The campaign map saves your highest victory grade for each level and difficulty. A check mark means the stage was cleared before grades were tracked or on a different difficulty. Existing saves carry over. If you finished the original campaign, **Glacier Run (11)** is ready. Keep using the same game path and browser profile.
+
+## New in 2.6
+
+From the third row onward, Campaign, Endless and Expedition mix special gates into the route. Each group of six special gates offers each type once in random order. Cross a gate with the center of the squad to trigger it. Boss Rush keeps its gate-free format.
+
+| Gate | Effect |
+| --- | --- |
+| Evolution | Evolve the current weapon immediately. An already evolved weapon grants one shield. |
+| Golden | Double coin rewards for 10 seconds. Stacks with Gold Rush. |
+| Berserker | Trade two soldiers for an extra 50% weapon damage for the run. With fewer than three soldiers you pass through safely and gain nothing. |
+| Freeze | Slow regular enemies, elites and their mutation timers by 65% for five seconds. Bosses and warning countdowns keep their usual timing. |
+| Shield | Block the next two hits. |
+| Cursed | Gain ×10 volleys for 3.25 seconds and summon eight elites, four of them mutated. |
+
+Open **Help → Enemy & boss guide → Tactics** to review all special gates and mutations. Explosive enemies damage nearby foes on defeat. Regenerators recover health between hits. Summoners spawn pairs of small enemies. Armored enemies have a separate armor bar. Heavy hits briefly knock ordinary enemies back.
+
+Halfway through Campaign levels **4–25**, the Gravekeeper or Siege Sentinel targets your lane. Defeat it to earn a free legendary pick. If an XP choice is already open, finish it first. You can keep steering and use **1–3** to choose. If you already own legendary cards, the reward can include Citadel (three shields), Overkill (+60% damage) or Treasure Vault (double coins for 120 kills).
+
+Open **Breakdown** on the results screen for weapon damage, recruits, losses, boss times and your top damage perk. Damage counts armor and health removed, excludes overkill and groups evolutions with their base weapons. Other sources include commander abilities, orbital strikes, vortices and explosive enemies. Perk rankings estimate additional damage and can overlap. Grades from D to S+ reflect progress, peak combo and squad survival. Soldiers traded for Berserker count as losses.
+
+## Balance changes in 2.5
 
 - Later waves have fewer heavy enemies. From Campaign level 4, every fourth wave leaves a wider passage and more time before the next wave. Endless and Expedition also use these breaks as they get harder. Boss health scales more gently for struggling squads and rises for fully powered squads.
 - If only one or two soldiers remain when a row spawns, a green gate takes the place of the usual two-gate row’s red penalty. Coin barrels that spawn while you are down to two or fewer soldiers give recruits instead.
@@ -97,14 +132,14 @@ Your squad advances and shoots automatically. Move the mouse horizontally, drag 
 - **Bosses** mark an attack lane in red. Move your squad's center out of the lane before the strike.
 - **Coins** pay for permanent damage, fire rate, and starting squad upgrades. They apply in all four modes.
 
-Campaign has ten stages. Defeat the boss to unlock the next stage. Select Campaign again to revisit unlocked levels. Endless cycles through increasingly difficult waves and bosses. Boss Rush pits one squad against five successive bosses.
+Campaign has 25 stages. Defeat the boss to unlock the next stage. Select Campaign again to revisit unlocked levels. Endless cycles through increasingly difficult waves and bosses. Boss Rush pits one squad against five successive bosses.
 
 ## Combat feedback
 
 - The score panel tracks XP and combo time. The bar under your weapon shows the remaining blue gate boost. Each segment of the squad meter represents one soldier.
 - Every eighth volley deals 50% extra damage on direct enemy hits. Multiplied shots inherit the bonus. Splash damage, chain effects and barrel hits stay at their usual strength. Gold **CRIT** numbers group nearby critical hits.
 - Red edge arrows mark which side the squad was hit from. Both sides light up for a centered hit.
-- Each stage has its own skyline. After unlocking level 2, open Campaign to preview unlocked stages and their bosses. Boss introductions show a short dodge tip while the game continues.
+- Each stage has its own skyline. Open Campaign to preview all stages and their bosses. Boss introductions show a short dodge tip while the game continues.
 - The final boss of Campaign stages, Boss Rush and Expedition falls in slow motion. Click **Skip** or press Enter, Space or Esc to jump to the results. The browser’s reduced motion preference skips the sequence and the score animation.
 - The results show play time, score, coins, enemy damage excluding overkill, critical hits, blue and green gates crossed, barrels opened and evolutions. Manual pauses and Expedition route choices do not count toward play time.
 
@@ -114,7 +149,7 @@ Open **Help → Enemy & boss guide** on the main menu or **Field guide** while p
 
 Runners zigzag and sprint, while tanks take two soldiers on contact. Cyan shield units reduce nearby ground allies' incoming damage by 60%. Green swarmers split into two fast mites. Gold elites dash toward your lane and award 20 coins when defeated. Flying drones mark a lane for an air strike. Line up horizontally to hit them and cancel the strike.
 
-Use the center of your squad to dodge the red areas. The countdown changes from Dodge to Clear when your center is safe. Each boss switches phase at half health. Boss Rush features all five in sequence, Campaign cycles through them twice, and Endless repeats them with increasing difficulty.
+Use the center of your squad to dodge the red areas. The countdown changes from Dodge to Clear when your center is safe. Each boss switches phase at half health. Boss Rush features all five in sequence, Campaign cycles through them five times, and Endless repeats them with increasing difficulty.
 
 ## Weapon evolutions
 
@@ -143,7 +178,7 @@ Enemy kills award XP automatically. Each time the purple bar fills, you earn a p
 | Epic | Chain Lightning, Ricochet |
 | Legendary | Black Hole, Orbital Strike, Gate Master |
 
-Every set offers at least one Rare or better. Boss Rush guarantees a pick between bosses. Gate Master doubles the positive gate values shown on the highway. The squad limit stays at 15. Gold Rush applies to the next 40 kills and Force Field absorbs one hit. Their counters show the remaining kills and shields.
+Every set offers at least one Rare or better. Boss Rush guarantees a pick between bosses. Gate Master doubles blue and green gate values. The squad limit stays at 15. Gold Rush applies to the next 40 kills and Force Field absorbs one hit. Their counters show the remaining kills and shields.
 
 Keep kills within 2.5 seconds of each other. The score multiplier increases to 2× at 5 kills, 3× at 10, 4× at 20 and 5× at 35. Taking damage breaks the combo. The countdown continues while upgrade cards are visible in live play. Your highest streak appears in the results.
 
@@ -162,6 +197,6 @@ The source workspace includes optional development tests. The portable game pack
 - `npm test` runs the deterministic gameplay suite.
 - `npm run test:browser` runs offline integration and rendering checks in an isolated profile using the installed Chrome browser. Set the CHANNEL environment variable to msedge to use Edge. Screenshots go in tests.
 - `npm run test:weapons` measures ten seconds of damage per second with three soldiers and stationary targets. Compare each weapon with and without its evolution.
-- `npm run test:balance` simulates seeded playthroughs and reports balance statistics. Add `-- --difficulty` to compare all four settings across 120 runs or `-- --bosses` to check boss durations, interrupts and fights that ended before an attack landed. Use `-- --campaign` to check ten seeded runs per stage with increasing permanent upgrades.
+- `npm run test:balance` simulates seeded playthroughs and reports balance statistics. Add `-- --difficulty` to compare all four settings across 120 runs or `-- --bosses` to check boss durations, interrupts and fights that ended before an attack landed. Use `-- --campaign` to check 250 seeded runs across all stages with increasing permanent upgrades up to the shop caps.
 
 Game logic runs at a fixed 60 Hz. The renderer uses instanced meshes, pooled objects, and a capped render resolution. Under heavy load, several projectiles can share a tracer with their combined damage. Fire rates above 60 volleys per second convert excess volleys into additional projectile damage.

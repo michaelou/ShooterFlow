@@ -13,11 +13,12 @@ function paint(w, h, draw) {
   return texture(c);
 }
 const gateColors = {
+  ...Object.fromEntries(Object.entries(Flow.tactical).map(([id, info]) => [id, info.slice(2, 4)])),
   multi: ['#0072ff', '#24eaff'],
   add: ['#00ba68', '#46ffae'],
   loss: ['#f5184e', '#ff6779'],
 };
-function gateArt(kind, n, wide, menu, excess = 0) {
+function gateArt(kind, n, wide, menu, excess = 0, rate = 1, alternate = false) {
   const [col, rim] = gateColors[kind];
   return paint(640, 448, (g) => {
     g.shadowColor = col;
@@ -61,26 +62,39 @@ function gateArt(kind, n, wide, menu, excess = 0) {
     g.scale(wide ? 0.84 : 1.13, 1);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = 'italic 900 193px Heavy, Arial';
-    const label =
-      (kind === 'add' ? '+' : kind === 'loss' ? '−' : '×') +
-      (excess === n ? n * Flow.recruitValue : n - excess);
-    if (excess) {
-      g.translate(0, -38);
-      g.font = 'italic 900 163px Heavy, Arial';
-    }
-    g.lineWidth = 11;
-    g.strokeStyle = '#14144760';
-    g.strokeText(label, 0, 9, 482);
-    g.fillStyle = excess === n ? '#ffe068' : 'white';
-    g.fillText(label, 0, 0, 482);
-    if (excess) {
-      g.font = 'italic 900 78px Display, Arial';
-      const coins = excess === n ? 'COINS' : '+' + excess * Flow.recruitValue + ' COINS';
-      g.strokeStyle = '#11233b';
-      g.strokeText(coins, 0, 131, 447);
-      g.fillStyle = '#ffde57';
-      g.fillText(coins, 0, 131, 447);
+    if (Flow.tactical[kind]) {
+      const [name, effect] = Flow.tactical[kind];
+      const line = alternate ? (kind === 'evolution' ? '+1 shield' : 'Need 3 squad') : effect;
+      g.fillStyle = '#100c30dd';
+      g.fillRect(wide ? -306 : -225, -87, wide ? 612 : 450, 195);
+      g.fillStyle = 'white';
+      g.font = 'italic 900 99px Display, Arial';
+      g.fillText(name.toUpperCase(), 0, -28, wide ? 565 : 420);
+      g.fillStyle = rim;
+      g.font = '900 72px Heavy, Arial';
+      g.fillText(line.toUpperCase(), 0, 65, wide ? 540 : 415);
+    } else {
+      g.font = 'italic 900 193px Heavy, Arial';
+      const label =
+        (kind === 'add' ? '+' : kind === 'loss' ? '−' : '×') +
+        (excess === n ? n * Flow.recruitValue * rate : n - excess);
+      if (excess) {
+        g.translate(0, -38);
+        g.font = 'italic 900 163px Heavy, Arial';
+      }
+      g.lineWidth = 11;
+      g.strokeStyle = '#14144760';
+      g.strokeText(label, 0, 9, 482);
+      g.fillStyle = excess === n ? '#ffe068' : 'white';
+      g.fillText(label, 0, 0, 482);
+      if (excess) {
+        g.font = 'italic 900 78px Display, Arial';
+        const coins = excess === n ? 'COINS' : '+' + excess * Flow.recruitValue * rate + ' COINS';
+        g.strokeStyle = '#11233b';
+        g.strokeText(coins, 0, 131, 447);
+        g.fillStyle = '#ffde57';
+        g.fillText(coins, 0, 131, 447);
+      }
     }
     g.restore();
     g.fillStyle = rim;
@@ -108,6 +122,7 @@ class View {
     this.gateBatches = {};
     this.particles = new Flow.Pool(580);
     this.texts = new Flow.Pool(48);
+    this.loot = new Flow.Pool(14);
     this.clean();
     this.clock = 0;
     const plain = { vertexColors: true, side: T.DoubleSide };
@@ -127,6 +142,8 @@ class View {
     this.cans = this.batch(canModel(), plain, 6);
     this.palms = this.batch(palmModel(), plain, 28);
     this.trees = this.batch(Outbreak.tree(), plain, 28);
+    this.scenery = Array.from({ length: 6 }, (_, i) => this.batch(Worlds.prop(i), plain, 20));
+    this.motes = this.batch(new T.IcosahedronGeometry(1, 0), {}, 96);
     this.batWings = this.batch(Outbreak.wing(false), plain, 2 * Flow.enemyCapacity);
     this.wyvernWings = this.batch(Outbreak.wing(true), plain, 2);
     this.blocks = this.batch(new T.BoxGeometry(), {}, 600);
@@ -268,19 +285,26 @@ class View {
         this.outbreak,
       ),
     );
+    const palette = Worlds.palette(theme);
+    this.road.material.color.set(palette?.[4] ?? 0xffffff);
     this.scene.fog.color.set(
-      [0x9b4299, 0x405bc2, 0xbc4a72, 0x4c3393, 0x334580, 0xb34691, 0x448bab, 0xd66a52, 0x152870, 0xae2152][
-        theme
-      ],
+      palette?.[1] ??
+        [0x9b4299, 0x405bc2, 0xbc4a72, 0x4c3393, 0x334580, 0xb34691, 0x448bab, 0xd66a52, 0x152870, 0xae2152][
+          theme
+        ],
     );
-    this.railColor = [
-      0xff359e, 0x39ffdf, 0xff8821, 0xfa43ff, 0x8077ff, 0xff6a69, 0x59ddff, 0xffcb45, 0x478eff, 0xff3059,
-    ][theme];
+    this.railColor =
+      palette?.[3] ??
+      [0xff359e, 0x39ffdf, 0xff8821, 0xfa43ff, 0x8077ff, 0xff6a69, 0x59ddff, 0xffcb45, 0x478eff, 0xff3059][
+        theme
+      ];
   }
   clean() {
-    this.beam = this.impact = null;
+    this.terrain = this.beam = this.impact = null;
     this.hitSide = 0;
     this.finaleTime = 0;
+    this.loot.clear();
+    this.coinDelay = 0;
     this.airHits = [];
     this.arcs = [];
     this.pulse = null;
@@ -308,6 +332,25 @@ class View {
     }
   }
   event(type, val, x, z, kind, critical = false) {
+    if (type === 'coins' && this.coinDelay <= 0) {
+      const p = this.loot.take();
+      if (p) {
+        const v = this.project(x, 1.3, z);
+        p.x = v.x;
+        p.y = v.y;
+        p.t = 0;
+        p.size = val >= 10 ? 9 : 5;
+        this.coinDelay = 0.07;
+      }
+    }
+    if (type === 'break' || type === 'summon' || type === 'legend')
+      this.burst(
+        x,
+        z,
+        type === 'break' ? 0x9ecaff : type === 'summon' ? 0xda95ff : 0xffe445,
+        1.35,
+        type === 'legend' ? 50 : 16,
+      );
     if (type === 'fire' || type === 'evoFire') this.flash = 0.08;
     if (type === 'ability') {
       const color = Flow.captains[val].color;
@@ -351,6 +394,10 @@ class View {
       this.shake = 0.16;
     }
     if (type === 'elite' || type === 'dash') this.burst(x, z, 0xffd359, 1, 18);
+    if (type === 'terrain') {
+      this.terrain = { lanes: val, life: 0.36 };
+      for (const lane of val) this.burst(lane.x, 1.6, this.railColor, 1.36, 20);
+    }
     if (type === 'beam') {
       if (!this.beam) this.beam = { lanes: [], life: 0.27 };
       this.beam.lanes.push({ x, width: val });
@@ -403,6 +450,29 @@ class View {
         this.burst(x, z, 0xffd661, 2.1, 120, 2);
         this.burst(x, z, 0xff438b, 3.8, 60, 1.7);
       }
+      if (type === 'kill' && kind >= 0 && !big) {
+        const crowded = this.particles.n > 110;
+        const tint = [0xffde55, 0xff9832, 0x71ddff, 0x28fff2, 0xff4229][kind];
+        const from = this.particles.n;
+        this.burst(x, z, tint, [0.78, 0.64, 1.3, 1, 1.45][kind], crowded ? 4 : [9, 7, 15, 11, 19][kind]);
+        for (let i = from; i < this.particles.n; i++) {
+          const p = this.particles.items[i];
+          if (kind === 1) {
+            p.vz += 5;
+            p.life *= 0.65;
+          }
+          if (kind === 2) {
+            p.vx *= 1.6;
+            p.vy *= 0.52;
+          }
+          if (kind === 3) {
+            p.vx *= 0.24;
+            p.vz *= 0.2;
+            p.vy += 4;
+          }
+        }
+        return;
+      }
       const scale = big ? 3 : type === 'kill' ? 1 : 1.55;
       if (big || type !== 'kill')
         this.shake = Math.max(this.shake, big ? 0.58 : type === 'boom' && val === 1 ? 0.06 : 0.16);
@@ -424,6 +494,35 @@ class View {
     const g = this.hud;
     g.save();
     g.globalCompositeOperation = 'lighter';
+    this.coinDelay -= dt;
+    if (this.loot.n) {
+      if (this.walletWidth !== this.width || this.walletHeight !== this.height) {
+        const rect = document.querySelector('.wallet svg').getBoundingClientRect();
+        this.walletTarget = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        this.walletWidth = this.width;
+        this.walletHeight = this.height;
+      }
+      g.save();
+      g.globalCompositeOperation = 'source-over';
+      for (let i = this.loot.n - 1; i >= 0; i--) {
+        const p = this.loot.items[i],
+          t = (p.t += dt * 1.65);
+        if (t >= 1) {
+          this.loot.remove(i);
+          continue;
+        }
+        const x = p.x + (this.walletTarget.x - p.x) * t * t,
+          y = p.y + (this.walletTarget.y - p.y) * t - 60 * Math.sin(t * Math.PI);
+        g.fillStyle = '#ffbd17';
+        g.strokeStyle = '#fff4a8';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.ellipse(x, y, p.size * (0.25 + 0.75 * Math.abs(Math.cos(t * 10))), p.size, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      g.restore();
+    }
     this.splashCooldown -= dt;
     for (let i = this.airHits.length - 1; i >= 0; i--) {
       const a = this.airHits[i];
@@ -637,6 +736,7 @@ class View {
   }
   track(dist) {
     this.road.material.map.offset.y = dist / 12.4;
+    if (this.theme >= 10) Worlds.scenery(this, dist);
     for (let s of [-1, 1]) {
       this.put(this.blocks, s * 6.28, 0.14, 48, 0.36, 0.33, 113, 0x211844);
       this.put(this.blocks, s * 6.23, 0.31, 48, 0.21, 0.062, 113, this.railColor);
@@ -648,6 +748,7 @@ class View {
         this.put(this.glows, s * 6.36, 0.74, z, 1.55, 0.62, 1, 0x136bff);
         this.put(this.reflections, s * 5.96, 0.012, z, 2.4, 5, 1, 0x6a174b, -Math.PI / 2);
       }
+      if (this.theme >= 10) continue;
       for (let j = 0; j < 10; j++) {
         const z = j * 11 - ((dist + (s === 1 ? 2 : 6)) % 11);
         if (this.outbreak) {
@@ -776,7 +877,7 @@ class View {
     const { x, z, type } = e,
       t = run.time;
     const { color } = Flow.enemies[type];
-    const scale = Flow.enemies[type].scale * (type < 2 ? 1.12 : 1);
+    const scale = Flow.enemies[type].scale * (e.mini ? 1.86 : e.mutation ? 1.32 : type < 2 ? 1.12 : 1);
     const boss = type === 3,
       drone = type === 7;
     const y = drone
@@ -839,7 +940,32 @@ class View {
         );
       }
     }
-    if (type === 6) {
+    if (e.mutation || e.mini) {
+      const tint = e.mini ? '#ffcd5b' : Flow.mutations[e.mutation][1];
+      this.put(this.rings, x, 0.09, z, scale, scale, 1, tint, -Math.PI / 2);
+      this.put(this.glows, x, scale * 1.22, z + 0.3, scale * 3, scale * 3, 1, tint);
+      if (e.armor) this.put(this.bubbles, x, scale, z, scale, scale * 1.27, scale, tint);
+      if (e.mini)
+        for (let i = 0; i < 5; i++) {
+          const a = t * 1.7 + i * Math.PI * 0.4;
+          this.put(
+            this.blocks,
+            x + Math.sin(a) * 1.32,
+            4.76,
+            z + Math.cos(a) * 1.32,
+            0.32,
+            0.62,
+            0.32,
+            tint,
+            0,
+            a,
+            0.55,
+          );
+        }
+    }
+    if (run.freezeTime > 0 && !boss && !e.mini && z < 26)
+      this.put(this.rings, x, 0.14, z, scale * 0.68, scale * 0.68, 1, 0x66eeff, -Math.PI / 2);
+    if (type === 6 && !e.mini) {
       this.put(this.rings, x, 2.82, z, 0.52, 0.52, 1, 0xffda30, -Math.PI / 2);
       if (e.dash > 0.36) {
         this.put(this.blocks, (e.dashX + x) / 2, 0.1, z, Math.abs(x - e.dashX) + 0.4, 0.06, 0.22, color);
@@ -875,7 +1001,28 @@ class View {
         this.put(this.rings, x, 0.09, z, 2.7, 2.7, 1, 0x55ffbc, -Math.PI / 2);
         this.put(this.reflections, x, 0.075, z, 6, 6, 1, 0x16e589, -Math.PI / 2);
       }
-    } else if (e.hp < e.max || z < 9 || (type >= 4 && type !== 8)) {
+    } else if (e.mutation && z < 26) {
+      const m = Flow.mutations[e.mutation],
+        h = scale * (type === 6 ? 2.95 : 2.55);
+      this.bar(e, h, 1.4, m[1]);
+      const v = this.project(x, h, z),
+        ctx = this.hud;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = m[1];
+      ctx.strokeStyle = '#150e30';
+      ctx.lineWidth = 3;
+      ctx.font = '900 ' + Math.max(12, Math.min(18, (this.height * 0.45) / (z + 12))) + 'px Heavy';
+      const glyph = { explosive: '✹', regen: '+', summon: '◆', armored: '⬟' }[e.mutation];
+      const text =
+        z < 15 && !run.warning && run.enemies.n < 55
+          ? { explosive: 'BOOM', regen: 'HEAL', summon: 'CALL', armored: 'ARMOR' }[e.mutation]
+          : glyph;
+      const maxWidth = (this.height * 1.25) / (z + 12);
+      ctx.strokeText(text, v.x, v.y - 5, maxWidth);
+      ctx.fillText(text, v.x, v.y - 5, maxWidth);
+      ctx.restore();
+    } else if (!e.mini && (e.hp < e.max || z < 9 || (type >= 4 && type !== 8))) {
       // Prioritize nearby and special enemies over distant overlapping bars.
       if (z > 6 && (type < 2 || type === 8) && (run.warning || run.enemies.n > 55)) return;
       if (z > 22 && (type === 2 || type === 5)) return;
@@ -887,15 +1034,18 @@ class View {
       );
     }
   }
-  gate(g, squad = 0) {
+  gate(g, squad = 0, run = null) {
+    const alternate =
+      (g.kind === 'berserker' && squad < 3) || (g.kind === 'evolution' && run?.evolved[run.gun]);
     const excess = g.kind === 'add' ? Math.max(0, squad + g.value - 15) : 0;
-    const key = g.kind + g.value + g.w + this.menu + excess;
+    const rate = excess && run?.goldTime > 0 ? 2 : 1;
+    const key = g.kind + g.value + g.w + this.menu + excess + rate + !!alternate;
     let mesh = this.gateBatches[key];
     if (!mesh)
       mesh = this.gateBatches[key] = this.batch(
         new T.PlaneGeometry(),
         {
-          map: gateArt(g.kind, g.value, g.w > 4, this.menu, excess),
+          map: gateArt(g.kind, g.value, g.w > 4, this.menu, excess, rate, alternate),
           transparent: true,
           depthWrite: false,
           side: T.DoubleSide,
@@ -952,12 +1102,17 @@ class View {
     g.fillRect(v.x - w / 2 - 1, v.y - 1, w + 2, h + 2);
     g.fillStyle = color;
     g.fillRect(v.x - w / 2, v.y, (w * e.hp) / e.max, h);
+    if (e.armor) {
+      g.fillStyle = 'white';
+      g.fillRect(v.x - w / 2, v.y + h + 1, (w * e.armor) / (e.max * 0.65), 2);
+    }
   }
   barrelLabel(b, run) {
     if (b.z < 1 || b.z > 28 || run.warning || (this.width < 480 && b.z > 20)) return;
     const g = this.hud,
       { x, y } = this.project(b.x, 2.12, b.z);
     const size = Math.max(12, Math.min(this.height * 0.019, this.width * 0.032));
+    const rate = run.goldTime > 0 ? 2 : 1;
     const extra = Math.max(0, run.squad + 3 - 15);
     const label =
       b.kind === 'weapon'
@@ -965,11 +1120,11 @@ class View {
         : b.kind === 'power'
           ? '+25% damage'
           : b.kind === 'coins'
-            ? '+30 coins'
+            ? '+' + 30 * rate + ' coins'
             : extra
               ? (extra < 3 ? '+' + (3 - extra) + ' squad · ' : '') +
                 '+' +
-                extra * Flow.recruitValue +
+                extra * Flow.recruitValue * rate +
                 ' coins'
               : '+3 recruits';
     const tone =
@@ -1256,7 +1411,7 @@ class View {
         this.put(this.reflections, b.x, 0.018, b.z, 2.5, 2.7, 1, 0xbd4e04, -Math.PI / 2);
         this.bar(b, 1.93, 1.15, '#ffca44');
       }
-      for (const g of run.gates) this.gate(g, run.squad);
+      for (const g of run.gates) this.gate(g, run.squad, run);
       // Stable sampling keeps a shot visible across pool swaps, even when
       // thousands are in flight. All projectiles still simulate collisions.
       const density = Math.max(0.38, Math.min(1, Math.sqrt(88 / (run.shots.n || 1))));
@@ -1277,6 +1432,7 @@ class View {
       if (run.warning) {
         const { time, duration, active, spell, spent } = run.warning;
         if (spell) this.spellFX(run.warning, run.time);
+        if (run.warning.regional) Worlds.hazard(this, run.warning.lanes, time / duration, false);
         // The squad center, not the outer soldiers, determines a lane hit.
         const marked = !spent && run.warning.lanes.some((l) => Math.abs(run.x - l.x) < l.width / 2);
         const pointer = marked ? 0xff365a : 0x52ffbf;
@@ -1324,6 +1480,11 @@ class View {
                 s * 0.48,
               );
         }
+      }
+      if (this.terrain) {
+        this.terrain.life -= dt;
+        if (this.terrain.life <= 0) this.terrain = null;
+        else Worlds.hazard(this, this.terrain.lanes, this.terrain.life / 0.36, true);
       }
       if (this.beam) {
         const { life } = this.beam;

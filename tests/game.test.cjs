@@ -22,6 +22,154 @@ function isolated() {
 function step(r, n) {
   for (let i = 0; i < n && !r.outcome; i++) r.step(dt);
 }
+test('campaign expands a cleared v2.6 save to level 11 and keeps every other record', () => {
+  let raw = JSON.stringify({
+    cleared: 10,
+    levels: 10,
+    coins: 1402,
+    up: [10, 8, 4],
+    best: [10203, 998, 784, 155],
+    preset: 'hard',
+    records: { hard: [789, 456, 321, 123] },
+    skin: 'robots',
+  });
+  const storage = { getItem: () => raw, setItem: (_, s) => (raw = s) };
+  const data = F.load(storage);
+  assert.equal(F.zones.length, 25);
+  assert.equal(new Set(F.zones).size, 25);
+  assert.equal(data.cleared, 10);
+  assert.equal(data.levels, 11);
+  assert.deepEqual(F.scoresFor(data), [789, 456, 321, 123]);
+  assert.equal(data.coins, 1402);
+  assert.equal(data.skin, 'robots');
+  assert.ok(data.grades.hard.every((x) => x === ''));
+  F.save(storage, data);
+  assert.deepEqual(F.load(storage), data);
+});
+test('all 25 stages unlock in sequence, retain wins and cap at the finale for both skins', () => {
+  for (const skin of ['robots', 'outbreak']) {
+    const r = fresh();
+    r.data.skin = skin;
+    let last = -1;
+    for (let n = 1; n <= 25; n++) {
+      assert.equal(r.data.levels, n);
+      r.reset(0, n);
+      assert.ok(r.difficulty > last);
+      last = r.difficulty;
+      assert.equal(r.region, F.regions[Math.floor((n - 1) / 5)]);
+      r.spawnBoss();
+      assert.equal(r.boss.name, F.roster(skin).bosses[(n - 1) % 5].name);
+      r.damage(r.boss, 1e9);
+      assert.equal(r.outcome, 'win');
+      assert.equal(r.data.cleared, n);
+      assert.equal(r.data.grades.normal[n - 1], r.grade);
+    }
+    assert.equal(r.data.levels, 25);
+    r.reset(0, 1);
+    r.finish(true);
+    assert.equal(r.data.cleared, 25);
+    const d = F.load({ getItem: () => JSON.stringify(r.data) });
+    assert.equal(d.levels, 25);
+    assert.deepEqual(d.grades, r.data.grades);
+  }
+});
+test('level grades keep the best clear per difficulty, reject invalid save fields and ignore losses', () => {
+  const r = fresh(0, 11);
+  r.peakCombo = 60;
+  r.finish(true);
+  r.reset(0, 11);
+  r.finish(true);
+  assert.equal(r.data.grades.normal[10], 'S+');
+  r.data.preset = 'easy';
+  r.reset(0, 11);
+  r.finish(false);
+  assert.equal(r.data.grades.easy[10], '');
+  r.reset(0, 11);
+  r.finish(true);
+  assert.equal(r.data.grades.easy[10], r.grade);
+  assert.equal(r.data.grades.normal[10], 'S+');
+  const data = F.load({ getItem: () => JSON.stringify({ cleared: 1, grades: { normal: ['bad', 'A'] } }) });
+  assert.equal(data.grades.normal[0], '');
+  assert.equal(data.grades.normal[1], '');
+});
+test('regional hazards are campaign-only and never overwrite a boss, mini-boss or drone attack', () => {
+  for (const [mode, level] of [
+    [0, 10],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+  ]) {
+    const r = fresh(mode, level);
+    r.regionStrike();
+    assert.equal(r.hazards, 0);
+  }
+  const r = fresh(0, 22);
+  r.warn(null, 'Occupied', [{ x: 0, width: 2 }], 1, 1);
+  r.regionStrike();
+  assert.equal(r.warning.label, 'Occupied');
+  r.warning = null;
+  r.spawnMini();
+  r.regionStrike();
+  assert.equal(r.warning, null);
+  r.damage(r.mini, 1e9);
+  r.spawnBoss();
+  r.regionStrike();
+  assert.equal(r.warning, null);
+});
+test('all regional warnings permit a keyboard dodge after a 300 ms delay and deal at most one hit', () => {
+  for (let n = 11; n <= 25; n++) {
+    const r = fresh(0, n);
+    for (const start of [-5.55, -4.4, -2, 0, 2, 4.4, 5.55]) {
+      r.x = start;
+      r.regionStrike();
+      const w = r.warning;
+      assert.ok(w.regional);
+      assert.equal(w.label, r.region.hazard);
+      const safe = [-4, -3.5, -3, -2, -1, 0, 1, 2, 3, 3.5, 4].filter((x) =>
+        w.lanes.every((l) => Math.abs(x - l.x) > l.width / 2 + 0.24),
+      );
+      assert.ok(safe.length);
+      const x = safe.sort((a, b) => Math.abs(a - start) - Math.abs(b - start))[0];
+      assert.ok(Math.abs(start - x) / 10.8 + 0.3 < w.duration);
+      r.x = x;
+      r.resolveWarning(w.duration + 0.01);
+      assert.equal(r.lost, 0);
+    }
+    r.regionStrike();
+    r.x = r.warning.lanes[0].x;
+    r.resolveWarning(2);
+    r.resolveWarning(2);
+    assert.equal(r.lost, 2);
+  }
+});
+test('regional encounters fire on schedule, honor shields and reset between stages', () => {
+  const r = fresh(0, 11);
+  r.nextWave = r.nextGate = r.nextBarrel = Infinity;
+  r.gates = [];
+  r.shields = 1;
+  step(r, 545);
+  assert.equal(r.warning.label, 'Icefall');
+  step(r, 105);
+  assert.equal(r.shields, 0);
+  assert.equal(r.lost, 0);
+  r.reset(0, 25);
+  assert.equal(r.hazards, 0);
+  assert.equal(r.warning, null);
+  assert.equal(r.nextHazard, 9);
+});
+test('each new region includes a signature mutation in odd waves', () => {
+  for (const [level, id] of [
+    [11, 'armored'],
+    [16, 'explosive'],
+    [21, 'summon'],
+  ]) {
+    const r = fresh(0, level);
+    r.wave = 1;
+    r.spawnWave();
+    assert.ok(r.enemies.items.slice(0, r.enemies.n).some((e) => e.mutation === id));
+    assert.ok(r.enemies.n < F.enemyCapacity);
+  }
+});
 test('each gate splits every crossing shot once and leaves misses alone', () => {
   for (const value of [2, 3, 5, 10]) {
     const r = isolated();
@@ -1311,6 +1459,8 @@ test('piercing shots hit overlapping targets only once and can hit a reused enem
   const r = isolated();
   r.gun = 3;
   r.evolved[3] = true;
+  // Isolate piercing from the separate Plasma Arc proc.
+  r.chainReady = Infinity;
   const a = r.spawnEnemy(0, 2, 2),
     b = r.spawnEnemy(0, 2, 2);
   r.fire();
@@ -1421,4 +1571,244 @@ test('clean beam and fire dodges open a short damage window without moving the b
 test('damage number settings round-trip without changing older saves', () => {
   assert.equal(F.load().numbers, true);
   assert.equal(F.load({ getItem: () => '{"numbers":false}' }).numbers, false);
+});
+test('tactical rows rotate all six choices with a safe alternative', () => {
+  const r = fresh();
+  const seen = new Set();
+  r.perks.gates = 1;
+  for (let i = 1; i <= 9; i++) {
+    r.gates = [];
+    r.row(20);
+    assert.ok(r.gates.some((g) => ['multi', 'add'].includes(g.kind)));
+    for (const g of r.gates)
+      if (F.tactical[g.kind]) {
+        assert.equal(g.value, 1);
+        seen.add(g.kind);
+      }
+  }
+  assert.equal(seen.size, 6);
+});
+test('evolution gate gives the full arc without requiring a Chain Lightning pick', () => {
+  const r = isolated();
+  r.reward({ kind: 'weapon', gun: 3 });
+  r.cross({ kind: 'evolution' });
+  assert.ok(r.data.discovered[3]);
+  assert.equal(r.perks.chain, 0);
+  r.spawnEnemy(0, 1, 2);
+  const b = r.spawnEnemy(2, 1, 2);
+  r.fire();
+  r.updateShots(dt);
+  assert.ok(b.hp < b.max);
+  assert.ok(r.weaponDamage[3] > 18);
+  r.cross({ kind: 'evolution' });
+  assert.equal(r.shields, 1);
+});
+test('golden gate stacks with bounty and doubles overflow for only ten seconds', () => {
+  const r = isolated();
+  r.cross({ kind: 'golden' });
+  r.bounty = 1;
+  r.damage(r.spawnEnemy(0, 9), 100);
+  assert.equal(r.coins, 4);
+  r.squad = 15;
+  r.recruit(2);
+  assert.equal(r.overflowCoins, 20);
+  r.reward({ kind: 'coins' });
+  assert.equal(r.coins, 84);
+  step(r, 601);
+  assert.equal(r.earn(1), 1);
+  assert.equal(r.coins, 85);
+});
+test('berserker takes two soldiers once, preserves shields, and never trades the last soldier', () => {
+  const r = fresh();
+  r.cross({ kind: 'shield' });
+  r.cross({ kind: 'berserker' });
+  r.cross({ kind: 'berserker' });
+  assert.equal(r.squad, 1);
+  assert.equal(r.lost, 2);
+  assert.equal(r.rage, 0.5);
+  r.fire();
+  assert.equal(r.shots.items[0].power, 18);
+  for (let i = 0; i < 2; i++) r.cross({ kind: 'loss', value: 1 });
+  assert.equal(r.shields, 0);
+  assert.equal(r.squad, 1);
+  r.cross({ kind: 'loss', value: 1 });
+  assert.equal(r.deathCause, 'Red gate');
+});
+test('cursed gate summons eight elites and grants a temporary ×10 volley', () => {
+  const r = isolated();
+  r.cross({ kind: 'cursed' });
+  r.fire();
+  assert.equal(r.shots.n, 10);
+  assert.equal(r.enemies.n, 8);
+  assert.ok(r.enemies.items.slice(0, 8).every((e) => e.type === 6));
+  r.enemies.clear();
+  step(r, 196);
+  assert.equal(r.boost, 1);
+});
+test('freeze slows enemies for five seconds without slowing attack warnings', () => {
+  const r = isolated();
+  r.cross({ kind: 'freeze' });
+  const e = r.spawnEnemy(4, 40);
+  const speed = r.speed + e.speed;
+  r.advanceEnemy(e, 1);
+  assert.ok(Math.abs(40 - e.z - speed * 0.35) < 1e-6);
+  r.warn(null, 'Pulse', [{ x: -3, width: 2 }], 0.9, 1);
+  step(r, 60);
+  assert.equal(r.warning, null);
+  r.enemies.clear();
+  step(r, 241);
+  assert.equal(r.freezeTime, 0);
+});
+test('armor breaks before health, overkill is capped and reused slots reset', () => {
+  const r = isolated(),
+    e = r.mutate(r.spawnEnemy(0, 9, 2), 'armored'),
+    armor = e.armor;
+  r.damage(e, 10, false, 4);
+  assert.equal(e.hp, e.max);
+  assert.equal(e.armor, armor - 10);
+  r.damage(e, armor, false, 4);
+  assert.equal(e.hp, e.max - 10);
+  assert.ok(e.recoil > 0);
+  r.damage(e, 1e7, false, 4);
+  assert.equal(r.weaponDamage[4], e.max + armor);
+  r.removeEnemy(0);
+  const next = r.spawnEnemy(0, 10);
+  assert.equal(e, next);
+  assert.equal(next.mutation, null);
+  assert.equal(next.recoil, 0);
+  assert.equal(next.armor, 0);
+});
+test('regenerators heal after a delay and summoners spawn live pairs repeatedly', () => {
+  const r = isolated(),
+    e = r.mutate(r.spawnEnemy(5, 45, 2), 'regen');
+  r.damage(e, 30);
+  r.advanceEnemy(e, 0.25);
+  assert.equal(e.hp, e.max - 30);
+  r.advanceEnemy(e, 0.5);
+  assert.ok(e.hp > e.max - 30 && e.hp <= e.max);
+  r.mutate(r.spawnEnemy(-5, 47, 2), 'summon');
+  step(r, 220);
+  assert.equal(r.enemies.items.slice(0, r.enemies.n).filter((e) => e.type === 8).length, 4);
+});
+test('explosive mutations chain locally and credit each defeat once', () => {
+  const r = isolated();
+  const a = r.mutate(r.spawnEnemy(-4, 12), 'explosive');
+  r.mutate(r.spawnEnemy(-1, 12), 'explosive');
+  r.spawnEnemy(2, 12);
+  const far = r.spawnEnemy(5, 12);
+  r.damage(a, 100);
+  step(r, 2);
+  assert.equal(r.kills, 3);
+  assert.equal(far.hp, far.max);
+  assert.equal(r.blasts.length, 0);
+});
+test('mini-boss appears halfway from level 4, queues a free legendary without replacing a live choice', () => {
+  for (const level of [3, 4, 10]) {
+    const r = fresh(0, level);
+    r.cycle = r.duration / 2;
+    r.nextWave = r.nextGate = r.nextBarrel = Infinity;
+    step(r, 1);
+    if (level === 3) {
+      assert.equal(r.mini, null);
+      continue;
+    }
+    assert.ok(r.mini);
+    r.xp = r.xpGoal;
+    r.deal();
+    const offer = r.choices;
+    r.damage(r.mini, 1e7);
+    step(r, 2);
+    assert.equal(r.mini, null);
+    assert.equal(r.choices, offer);
+    assert.equal(r.pendingPicks, 2);
+    r.choose(0);
+    assert.ok(r.legendDraft);
+    const xp = r.xp;
+    const time = r.time;
+    step(r, 12);
+    assert.ok(r.time > time);
+    assert.ok(r.choices.every((c) => c.tier === 3));
+    r.choose(0);
+    assert.equal(r.rank, 2);
+    assert.equal(r.xp, xp);
+    assert.equal(r.legendPicks, 0);
+    assert.equal(r.bossTimes.length, 1);
+    r.cycle = r.duration;
+    step(r, 1);
+    assert.ok(r.boss && !r.mini);
+  }
+});
+test('legendary choices remain usable with every legendary perk already active', () => {
+  const r = isolated();
+  Object.assign(r.perks, { orbital: 1, hole: 1, gates: 1 });
+  r.legendPicks = 1;
+  r.deal();
+  assert.equal(r.choices.length, 3);
+  r.choose(0);
+  assert.equal(r.shields, 3);
+  assert.equal(r.rank, 1);
+});
+test('reports separate weapon damage from abilities, count recruits, record death and reset', () => {
+  const r = fresh();
+  r.recruit(6);
+  assert.equal(r.recruited, 6);
+  r.perks.power = 1;
+  const e = r.spawnEnemy(0, 12, 2);
+  r.damage(e, 30, false, 1);
+  r.damage(e, 20);
+  assert.equal(r.weaponDamage[1], 30);
+  assert.equal(r.damageDealt, 50);
+  assert.equal(r.topPerk, 'Power Surge');
+  r.hurt(20, 0, 'Grave rupture');
+  assert.equal(r.lost, 9);
+  assert.equal(r.deathCause, 'Grave rupture');
+  assert.equal(r.grade, 'D');
+  r.reset(0, 1);
+  assert.equal(r.recruited, 0);
+  assert.equal(r.weaponDamage[1], 0);
+  assert.equal(r.deathCause, '');
+  r.peakCombo = 50;
+  r.finish(true);
+  assert.equal(r.grade, 'S+');
+});
+test('both mini-bosses telegraph a dodgeable lane, cancel it on defeat and never overlap the final boss', () => {
+  for (const skin of ['robots', 'outbreak']) {
+    const r = fresh(0, 5);
+    r.data.skin = skin;
+    r.gates = [];
+    r.reload = r.nextWave = r.nextBarrel = r.nextGate = Infinity;
+    r.cycle = r.duration / 2;
+    step(r, 95);
+    assert.equal(r.mini.name, skin === 'robots' ? 'Siege Sentinel' : 'Gravekeeper');
+    assert.equal(r.warning.owner, r.mini);
+    r.target = 4;
+    step(r, 90);
+    assert.equal(r.lost, 0);
+    r.cycle = r.duration;
+    step(r, 150);
+    assert.equal(r.boss, null);
+    assert.equal(r.warning.owner, r.mini);
+    r.damage(r.mini, 1e9);
+    assert.equal(r.warning, null);
+    step(r, 1);
+    assert.ok(r.boss);
+    assert.equal(r.mini, null);
+  }
+});
+test('all modes keep their encounter rules and Boss Rush stays gate free', () => {
+  for (const mode of [0, 1, 2, 3]) {
+    const r = fresh(mode, 1);
+    if (mode === 3) r.selectRoute(0);
+    if (mode === 2) {
+      assert.equal(r.gates.length, 0);
+      assert.ok(r.boss);
+      continue;
+    }
+    r.row(22);
+    r.row(29);
+    assert.ok(r.gates.some((g) => F.tactical[g.kind]));
+    r.cycle = r.duration / 2;
+    step(r, 1);
+    assert.equal(r.mini, null);
+  }
 });

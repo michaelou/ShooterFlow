@@ -82,8 +82,8 @@ function test(mode, level, seed, style, up, captain = 0, preset = 'normal') {
   ];
 }
 if (process.argv.includes('--campaign')) {
-  for (let stage = 1; stage <= 10; stage++) {
-    const up = Math.floor(stage * 0.75);
+  for (let stage = 1; stage <= Flow.zones.length; stage++) {
+    const up = Math.min(Flow.limits[0], Math.floor(stage * 0.75));
     const rows = Array.from({ length: 10 }, (_, i) => test(0, stage, i + 1, 1, [up, up, Math.floor(up / 2)]));
     const wins = rows.filter((r) => r.outcome === 'win');
     console.log(

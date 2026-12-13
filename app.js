@@ -63,6 +63,7 @@ let scene,
   dialog = '',
   resultTime = 0,
   level = data.levels,
+  previewLevel = data.levels,
   toastTime = 0,
   evolutionTime = 0,
   noticeTimer;
@@ -96,7 +97,9 @@ const run = new Flow.Run(data, (type, val, x, z, kind, critical) => {
   }
   if (type === 'ability') toast(run.leader.ability, 0.8);
   if (type === 'hurt') toast('−' + val + ' squad', 0.7);
-  if (type === 'gate') toast(val.kind === 'add' ? val.reward : '×' + val.value + ' volley');
+  if (type === 'gate') toast(val.reward || '×' + val.value + ' volley');
+  if (type === 'mini') toast('Mini-boss · ' + val);
+  if (type === 'legend') toast('Legendary pick earned');
   if (type === 'reward') toast(val);
   if (type === 'boss') {
     const intro = $('intro'),
@@ -237,7 +240,8 @@ function refresh() {
   }
   $('coins').textContent = format(data.coins);
   $('sound').innerHTML = icon(data.muted ? 'mute' : 'sound');
-  $('levelLabel').textContent = 'Level ' + pad(level) + '  ·  ' + Flow.zones[level - 1];
+  $('levelLabel').textContent =
+    'Level ' + pad(level) + ' / ' + Flow.zones.length + '  ·  ' + Flow.zones[level - 1];
   $('dot').hidden = !data.up.some((n, i) => n < Flow.limits[i] && data.coins >= Flow.price(i, n));
   $('menu').hidden = $('shade').hidden = screen !== 'menu';
   $('hud').hidden = (screen !== 'playing' && screen !== 'paused') || !!run.routeOptions;
@@ -262,6 +266,7 @@ function action(id, label, accent = false, disabled = false) {
 const currency = (n) => '<span class="currency">' + icon('coin') + format(n) + '</span>';
 const stat = (key, val) => '<div class="stat">' + key + '<strong>' + val + '</strong></div>';
 function cardDescription(card) {
+  if (card.stacks) return card.desc;
   if (card.id === 'gates' && !run.gatesRemaining && run.boost <= 1)
     return 'No gates ahead. Gain a shield instead.';
   if (card.id === 'recruits' && run.squad === 15) return 'Squad full. Gain a shield instead.';
@@ -311,6 +316,7 @@ function evolutionGuide() {
     ${action('close', active ? 'Back to pause' : 'Done', true)}`;
 }
 function compactEffect(card) {
+  if (card.stacks) return card.desc;
   const effects = {
     rapid: '+25% fire rate',
     power: '+20% damage',
@@ -332,11 +338,14 @@ function drawChoices() {
   el.hidden = !run.choices || !!run.outcome;
   if (el.hidden) return;
   const n = run.pendingPicks;
+  el.querySelector('.draftTitle span').textContent = run.legendDraft ? 'Legendary' : 'Level up';
+  el.classList.toggle('legend', run.legendDraft);
   $('bank').textContent = n > 1 ? n + ' picks ready' : 'Pick one';
   // Update labels when a pickup changes a recipe. Keep the buttons stable
   // between updates so moving the pointer onto a card doesn't lose a click.
   const signature = [
     run.arsenal.length,
+    run.evolved.join(),
     Math.min(3, 15 - run.squad),
     run.gatesRemaining || run.boost > 1,
   ].join('/');
@@ -348,7 +357,7 @@ function drawChoices() {
   if (fresh) offers.replaceChildren();
   run.choices.forEach((card, i) => {
     const gun = Flow.evolutions.findIndex((e) => e.card === card.id);
-    const evo = run.arsenal.includes(gun) ? Flow.evolutions[gun] : null;
+    const evo = run.arsenal.includes(gun) && !run.evolved[gun] ? Flow.evolutions[gun] : null;
     const btn = offers.children[i] || document.createElement('button');
     btn.className = 'offer tier' + card.tier;
     btn.dataset.act = 'pick' + i;
@@ -365,8 +374,8 @@ function showChoices() {
   acc = 0;
   const panel = $('panel');
   panel.className = 'picking';
-  panel.innerHTML = `<div class="levelTag">Run level ${pad(run.rank + 1)}</div>
-    <h2 id="heading">Level up!</h2><p>Choose one upgrade for this run</p>
+  panel.innerHTML = `<div class="levelTag">${run.legendDraft ? 'Mini-boss defeated' : 'Run level ' + pad(run.rank + 1)}</div>
+    <h2 id="heading">${run.legendDraft ? 'Legendary reward' : 'Level up!'}</h2><p>Choose one upgrade for this run</p>
     <div class="deck">${run.choices
       .map((card, i) => {
         const rank = run.perks[card.id] + 1;
@@ -393,7 +402,26 @@ function perkList(detail = false) {
     })
     .join('');
 }
-function fieldGuide(showBosses) {
+function fieldGuide(showBosses, tactics = false) {
+  const tabs = `<div class="guideTabs"><button data-act="enemies" aria-pressed="${!showBosses && !tactics}">Enemies</button>
+    <button data-act="bosses" aria-pressed="${showBosses}">Bosses</button><button data-act="tactics" aria-pressed="${tactics}">Tactics</button></div>`;
+  if (tactics) {
+    const row = (name, color, desc) =>
+      `<div class="tactic"><strong style="color:${color}">${name}</strong>${desc}</div>`;
+    return (
+      tabs +
+      '<div class="tactics"><h3>Tactical gates</h3>' +
+      Object.values(Flow.tactical)
+        .map(([name, , , color, desc]) => row(name, color, desc))
+        .join('') +
+      '<h3>Mutations</h3>' +
+      Object.values(Flow.mutations)
+        .map((info) => row(...info))
+        .join('') +
+      '<h3>Mini-bosses</h3>Defeat the mini-boss halfway through Campaign levels 4–25 for a free legendary pick. If a choice is open, finish it first.</div>' +
+      action('close', screen === 'menu' ? 'Done' : 'Back to pause', true)
+    );
+  }
   const list = showBosses ? scene.roster.bosses : scene.roster.enemies;
   const rows = list
     .map((unit, i) => {
@@ -406,10 +434,18 @@ function fieldGuide(showBosses) {
     </div>`;
     })
     .join('');
-  return `<div class="guideTabs"><button data-act="enemies" aria-pressed="${!showBosses}">Enemies</button>
-    <button data-act="bosses" aria-pressed="${showBosses}">Bosses</button></div>
-    <div class="roster">${rows}</div>
+  return `${tabs}<div class="roster">${rows}</div>
     ${action('close', screen === 'menu' ? 'Done' : 'Back to pause', true)}`;
+}
+function runReport() {
+  const damage = run.weaponDamage.slice();
+  damage.push(Math.max(0, run.damageDealt - damage.reduce((a, b) => a + b, 0)));
+  const line = (name, value) => `<div><span>${name}</span><b>${value}</b></div>`;
+  return `<details class="report"><summary><strong>Grade ${run.grade}</strong>${run.deathCause ? 'Lost to ' + run.deathCause : 'Run complete'}<span>Breakdown</span></summary>
+  <div class="reportGrid"><section><h3>Damage dealt</h3>${damage.map((d, i) => `<div style="--pct:${(100 * d) / Math.max(1, run.damageDealt)}%"><span>${Flow.weapons[i]?.name || 'Other sources'}</span><b>${format(Math.round(d))}</b></div>`).join('')}</section>
+  <section><h3>Squad</h3>${line('Recruited', run.recruited)}${line('Lost', run.lost)}${line('Top damage perk¹', run.topPerk)}
+  <h3>Boss times</h3>${run.bossTimes.map((b) => line(b.name, b.seconds.toFixed(1) + 's')).join('') || 'No defeats'}</section></div>
+  <small>¹ Estimated bonus damage. Grade considers progress, best combo and squad survival.</small></details>`;
 }
 function resultSummary(won) {
   const best = run.score > run.previousBest;
@@ -439,7 +475,7 @@ function resultSummary(won) {
   <div class="tally"><div><small>${modes[run.mode]} score</small><strong id="finalScore">${format(run.score)}</strong></div>
     <div class="${best ? 'record' : ''}"><small>${best ? 'New best!' : 'Personal best'}</small><strong>${format(Flow.scoresFor(data, run.preset.id)[run.mode])}</strong></div>
     <div><small>Coins earned</small><strong>${currency(run.coins)}</strong>${run.overflowCoins ? '<small class="overflow">+' + run.overflowCoins + ' from recruits</small>' : ''}</div></div>
-  <div class="metrics">${metrics.map(([key, label, n]) => `<div>${icon(key)}${label}<b>${format(n)}</b></div>`).join('')}</div>
+  ${runReport()}<div class="metrics">${metrics.map(([key, label, n]) => `<div>${icon(key)}${label}<b>${format(n)}</b></div>`).join('')}</div>
   <div class="runHero" style="--tone:${run.leader.color}">${icon(run.leader.icon)} ${run.leader.name} · ${run.activations} activation${run.activations === 1 ? '' : 's'} · +${format(data.mastery[run.captain] - run.masteryStart)} mastery ${availableSkills(run.captain) ? ' · Skill ready' : ''}</div>
   <div class="kit">Evolutions · ${run.evolved.filter(Boolean).length} / 5 ${kit}</div>`;
 }
@@ -455,6 +491,45 @@ function countScore() {
     if (t < 1) requestAnimationFrame(tick);
   }
   tick(start);
+}
+function campaignMap() {
+  const grades = data.grades[data.preset];
+  const rows = Flow.regions
+    .map(({ name, color }, i) => {
+      const start = i * 5;
+      const buttons = Flow.zones
+        .slice(start, start + 5)
+        .map((zone, j) => {
+          const n = start + j + 1,
+            done = n <= data.cleared,
+            locked = n > data.levels;
+          const mark = locked ? icon('lock') : grades[n - 1] || (done ? '✓' : icon('play'));
+          return `<button data-act="level${n}" aria-label="Level ${n} · ${zone}${locked ? ' · locked' : done ? ' · cleared' : ''}" class="${locked ? 'locked' : done ? 'cleared' : 'nextStage'}">${pad(n)}<small>${mark}</small></button>`;
+        })
+        .join('');
+      return `<div class="chapter" style="--region:${color}"><div>${name}<span>${Flow.clamp(data.cleared - start, 0, 5)} / 5</span></div><div class="levels">${buttons}</div></div>`;
+    })
+    .join('');
+  return `<div class="atlas"><div class="chapters">${rows}</div><div class="briefing" aria-live="polite"></div></div>`;
+}
+function brief(n) {
+  previewLevel = n;
+  const region = Flow.regionFor(n),
+    unlocked = n <= data.levels,
+    boss = (n - 1) % scene.roster.bosses.length,
+    grade = data.grades[data.preset][n - 1],
+    difficulty = Flow.presets.find((p) => p.id === data.preset);
+  const el = document.querySelector('.briefing');
+  document
+    .querySelectorAll('.levels button')
+    .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.act === 'level' + n)));
+  el.style.setProperty('--region', region.color);
+  el.innerHTML = `<div id="preview"><span>Boss · ${scene.roster.bosses[boss].name}</span><img alt="" src="${scene.portrait(3, boss)}"></div>
+  <div class="stageKicker">${region.name} &nbsp; / &nbsp; Level ${pad(n)}</div>
+  <h3>${Flow.zones[n - 1]}</h3><p>${region.tip}</p>
+  <div class="briefStats"><b style="color:${difficulty.color}">${difficulty.name}</b>${grade ? 'Grade ' + grade : 'Best score · ' + format(Flow.scoresFor(data)[0])}</div>
+  ${action('start', unlocked ? icon('play') + 'Play level ' + pad(n) : icon('lock') + 'Clear level ' + pad(n - 1) + ' to unlock', unlocked, !unlocked)}`;
+  $('preview').prepend(landscape(800, 450, 0.38, 0.42, 8 + (n - 1) * 121, n - 1, scene.outbreak));
 }
 function panel(id) {
   $('panel').className = '';
@@ -475,6 +550,17 @@ function panel(id) {
     title = 'Paused';
     body =
       stat(modes[run.mode] + ' · ' + run.preset.name, format(run.score) + ' pts') +
+      (run.region?.hazard
+        ? '<p><b style="color:' +
+          run.region.color +
+          '">' +
+          run.region.name +
+          ' · ' +
+          Flow.zones[run.level - 1] +
+          '</b><br>' +
+          run.region.tip +
+          '</p>'
+        : '') +
       `<p><b style="color:${run.leader.color}">${run.leader.name} · ${run.leader.ability} · Space</b><br>${run.leader.desc}</p>` +
       (run.mode === 3 && run.journey.length
         ? `<p>Route rewards · ${run.journey.map((id) => Flow.routes[id].reward).join(' / ')}</p>`
@@ -493,10 +579,10 @@ function panel(id) {
     $('panel').className = 'evoGuide';
     title = 'Weapon evolutions';
     body = evolutionGuide();
-  } else if (id === 'enemies' || id === 'bosses') {
+  } else if (id === 'enemies' || id === 'bosses' || id === 'tactics') {
     title = 'Field guide';
     $('panel').className = 'fieldGuide';
-    body = fieldGuide(id === 'bosses');
+    body = fieldGuide(id === 'bosses', id === 'tactics');
   } else if (id === 'settings') {
     title = 'Settings';
     for (const k of ['music', 'sfx'])
@@ -551,39 +637,17 @@ function panel(id) {
   } else if (id === 'help') {
     title = 'How to play';
     body =
-      '<p>Choose your skin, commander and difficulty on the main menu. Higher difficulties add more enemies, shorten the time between waves and increase boss health. Best scores are separate for each difficulty. Kills, gates and time charge your ability. Press Space or click its meter when ready.</p><p>Move the mouse, drag, or use A / D or ← / → to steer. Your squad runs and fires automatically. Every eighth volley deals 50% extra damage on direct enemy hits. Look for gold CRIT numbers.</p><p><b style="color:#50dcff">Blue</b> multiplies shots passing through. Cross it for a 3-second boost. <b style="color:#52ffac">Green</b> adds soldiers, up to 15. Extra recruits from gates and barrels pay 5 coins each. <b style="color:#ff658a">Red</b> takes soldiers away.</p><p>Barrel labels show their rewards. Pistols deal 45% more direct damage to bosses and elites. Dodge enemies and red boss lanes. Losing the last soldier ends the run.</p><p>Defeat enemies to earn XP. At level up, click a card or press 1–3 while you play. Picks stay available until the run ends. Pause to review them. Cards reset after each run. Keep kills within 2.5 seconds and avoid hits to earn up to 5× score.</p><p>Esc or P pauses · F fullscreen · M sound</p>' +
+      '<p>Choose your skin, commander and difficulty on the main menu. Higher difficulties add more enemies, shorten the time between waves and increase boss health. Best scores are separate for each difficulty. Kills, gates and time charge your ability. Press Space or click its meter when ready.</p><p>Move the mouse, drag, or use A / D or ← / → to steer. Your squad runs and fires automatically. Every eighth volley deals 50% extra damage on direct enemy hits. Look for gold CRIT numbers.</p><p><b style="color:#50dcff">Blue</b> multiplies shots passing through. Cross it for a 3-second boost. <b style="color:#52ffac">Green</b> adds soldiers, up to 15. Extra recruits from gates and barrels pay 5 coins each. <b style="color:#ff658a">Red</b> takes soldiers away.</p><p>Visit the Tactics tab in the field guide to learn the six special gates and four mutations. Barrel labels show their rewards. Pistols deal 45% more direct damage to bosses and elites. Dodge enemies and red boss lanes. Losing the last soldier ends the run.</p><p>Defeat enemies to earn XP. At level up, click a card or press 1–3 while you play. Picks stay available until the run ends. Pause to review them. Cards reset after each run. Keep kills within 2.5 seconds and avoid hits to earn up to 5× score.</p><p>Esc or P pauses · F fullscreen · M sound</p>' +
       '<p>Pair a weapon with its matching card to evolve it. Q and E cycle through your weapons. Check Evolutions in the pause menu for recipes.</p>' +
       action('enemies', 'Enemy & boss guide') +
       action('close', 'Got it', true);
   } else if (id === 'levels') {
-    title = 'Campaign';
-    body =
-      '<div id="preview"></div><div class="levels">' +
-      Flow.zones
-        .map(
-          (_, i) =>
-            '<button data-act="level' +
-            (i + 1) +
-            '" class="' +
-            (level === i + 1 ? 'chosen' : '') +
-            '" ' +
-            (i >= data.levels ? 'disabled' : '') +
-            '>' +
-            pad(i + 1) +
-            '</button>',
-        )
-        .join('') +
-      '</div>';
-    body +=
-      stat(Flow.zones[level - 1], pad(level) + ' / 10') +
-      stat(
-        'Campaign best · ' + Flow.presets.find((p) => p.id === data.preset).name,
-        format(Flow.scoresFor(data)[0]),
-      ) +
-      action('start', 'Play level ' + pad(level), true);
+    $('panel').className = 'mapPanel';
+    title = 'Campaign <small>' + data.cleared + ' / ' + Flow.zones.length + ' cleared</small>';
+    body = campaignMap();
   } else if (id === 'end') {
     const won = run.outcome === 'win',
-      next = won && run.mode === 0 && run.level < 10;
+      next = won && run.mode === 0 && run.level < Flow.zones.length;
     title = !won
       ? 'Squad down'
       : run.mode === 3
@@ -618,14 +682,7 @@ function panel(id) {
       el.prepend(landscape(640, 400, 0.37, 0.31, 8 + t * 121, t, scene.outbreak));
     });
   if (openingResults) countScore();
-  if (id === 'levels') {
-    const boss = (level - 1) % scene.roster.bosses.length;
-    $('preview').append(landscape(800, 480, 0.5, 0.31, 8 + (level - 1) * 121, level - 1, scene.outbreak));
-    $('preview').insertAdjacentHTML(
-      'beforeend',
-      `<span>Boss · ${scene.roster.bosses[boss].name}</span><img alt="" src="${scene.portrait(3, boss)}">`,
-    );
-  }
+  if (id === 'levels') brief(level);
   refresh();
 }
 function home() {
@@ -756,10 +813,16 @@ function act(id) {
     }
     return;
   }
-  if (id === 'campaign') return data.levels > 1 ? panel('levels') : start(0);
+  if (id === 'campaign') return panel('levels');
   if (id === 'endless') return start(1);
   if (id === 'rush') return start(2);
-  if (id === 'start') return start(0, level);
+  if (id === 'start') {
+    if (dialog === 'levels' && previewLevel <= data.levels) {
+      level = previewLevel;
+      start(0, level);
+    }
+    return;
+  }
   if (id === 'restart') {
     persist();
     return start(run.mode, run.level);
@@ -770,8 +833,9 @@ function act(id) {
   if (id === 'pause') return pause();
   if (id === 'close') return close();
   if (id.startsWith('level')) {
-    level = Number(id.slice(5));
-    return panel('levels');
+    const n = Number(id.slice(5));
+    if (dialog === 'levels' && Number.isInteger(n) && n > 0 && n <= Flow.zones.length) brief(n);
+    return;
   }
   if (id.startsWith('buy')) {
     if (Flow.buy(data, Number(id.slice(3)))) {
@@ -917,41 +981,58 @@ function drawHud() {
     $('comboFill').style.width = (100 * run.comboTime) / Flow.comboWindow + '%';
     $('combo').classList.toggle('maxed', run.scoreFactor === 5);
   }
-  markup('perks', perkList());
+  markup(
+    'perks',
+    perkList() +
+      (run.goldTime > 0 ? '<span class="timeBuff">2× coins · ' + Math.ceil(run.goldTime) + 's</span>' : '') +
+      (run.freezeTime > 0
+        ? '<span class="timeBuff ice">Slow · ' + Math.ceil(run.freezeTime) + 's</span>'
+        : '') +
+      (run.rage ? '<span class="timeBuff rage">+' + Math.round(run.rage * 100) + '% DMG</span>' : ''),
+  );
   $('coins').textContent = format(data.coins);
   $('points').textContent = format(run.score);
   // Leave room for the difficulty label on long Endless runs.
   $('points').style.fontSize =
     run.score >= 1e9 ? '0.8em' : run.score >= 1e7 ? '1em' : run.score >= 1e6 ? '1.22em' : '';
-  const boss = run.boss,
+  const boss = run.boss || run.mini,
     shielded = boss && run.protectedBy(boss);
-  $('intro').hidden = !boss || boss.age >= 1.4 || boss.stage > 1 || !!run.warning;
+  $('intro').hidden = !run.boss || boss.age >= 1.4 || boss.stage > 1 || !!run.warning;
   const percent = boss ? (100 * boss.hp) / boss.max : 100 * run.progress;
-  $('stageName').textContent = boss
-    ? boss.name +
-      (run.mode === 2 ? ' ' + (run.bosses + 1) + '/5' : '') +
-      ' · Phase ' +
-      boss.stage +
-      (shielded
-        ? boss.mythic
-          ? ' · ' + run.escortCount * 30 + '% shield'
-          : ' · Shielded'
-        : run.warning?.spell === 'charge'
-          ? ' · Armored'
-          : '')
-    : run.mode === 0
-      ? 'Level ' + pad(run.level) + ' · ' + Flow.zones[run.level - 1]
-      : run.mode === 1
-        ? 'Endless · Wave ' + pad(Math.max(1, run.wave))
-        : run.mode === 3
-          ? 'Sector ' + pad(run.journey.length) + ' · ' + Flow.zones[Flow.routes[run.routeId].zone]
-          : 'Boss Rush';
+  $('stageName').textContent = run.mini
+    ? boss.name + ' · Mini-boss'
+    : boss
+      ? boss.name +
+        (run.mode === 2 ? ' ' + (run.bosses + 1) + '/5' : '') +
+        ' · Phase ' +
+        boss.stage +
+        (shielded
+          ? boss.mythic
+            ? ' · ' + run.escortCount * 30 + '% shield'
+            : ' · Shielded'
+          : run.warning?.spell === 'charge'
+            ? ' · Armored'
+            : '')
+      : run.mode === 0
+        ? 'Level ' + pad(run.level) + ' · ' + Flow.zones[run.level - 1]
+        : run.mode === 1
+          ? 'Endless · Wave ' + pad(Math.max(1, run.wave))
+          : run.mode === 3
+            ? 'Sector ' + pad(run.journey.length) + ' · ' + Flow.zones[Flow.routes[run.routeId].zone]
+            : 'Boss Rush';
   markup('stageIcon', icon(shielded ? 'shield' : boss ? 'skull' : run.mode === 1 ? 'infinite' : 'flag'));
   $('distance').textContent = (boss ? Math.ceil(percent) : Math.floor(percent)) + '%';
   $('progress').classList.toggle('boss', !!boss);
+  $('progress').classList.toggle('phases', !!run.boss);
   $('progress').style.setProperty(
     '--boss',
-    !boss ? 'var(--aqua)' : shielded ? '#4ce7ff' : scene.roster.bosses[boss.variant].color,
+    run.mini
+      ? '#ffcd5b'
+      : !boss
+        ? 'var(--aqua)'
+        : shielded
+          ? '#4ce7ff'
+          : scene.roster.bosses[boss.variant].color,
   );
   $('progress').lastElementChild.firstElementChild.style.width = percent + '%';
   const equipped = run.evolved[run.gun],

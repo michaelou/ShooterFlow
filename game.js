@@ -40,6 +40,65 @@ const Flow = (() => {
       desc: 'Rocket impacts call down a delayed spread of three meteors.',
     },
   ];
+  const tactical = {
+    evolution: [
+      'Evolution',
+      'Evolve now',
+      '#9329f5',
+      '#e3adff',
+      'Evolve your equipped weapon instantly. An evolved weapon earns one shield.',
+    ],
+    golden: [
+      'Golden',
+      '2× coins · 10s',
+      '#d99106',
+      '#ffe354',
+      'Double all coins for 10 seconds. Stacks with Gold Rush.',
+    ],
+    berserker: [
+      'Berserker',
+      '−2 for +50%',
+      '#ef5906',
+      '#ffb04e',
+      'Trade two soldiers for 50% more weapon damage this run. Requires at least three.',
+    ],
+    freeze: [
+      'Freeze',
+      'Slow · 5s',
+      '#0088ae',
+      '#9ffaff',
+      'Slow enemy movement and mutations by 65% for five seconds. Bosses and attack warnings keep their timing.',
+    ],
+    shield: [
+      'Shield',
+      'Block 2 hits',
+      '#8892be',
+      '#ffffff',
+      'Block the next two hits. Unused shields carry over.',
+    ],
+    cursed: [
+      'Cursed',
+      '×10 + horde',
+      '#bb0637',
+      '#ff5366',
+      'Gain a ×10 volley boost for 3.25 seconds and call in a pack of elites.',
+    ],
+  };
+  const mutations = {
+    explosive: ['Explosive', '#ff7944', 'Explodes on defeat, damaging nearby enemies.'],
+    regen: [
+      'Regenerator',
+      '#5bff8a',
+      'Heals 14% of maximum health per second after a brief break from hits.',
+    ],
+    summon: ['Summoner', '#da95ff', 'Spawns a pair of small enemies every two seconds.'],
+    armored: [
+      'Armored',
+      '#9ecaff',
+      'Break the outer armor to deal health damage. Excess damage carries through.',
+    ],
+  };
+  const mutationKeys = Object.keys(mutations);
   const zones = [
     'Neon Causeway',
     'Voltage Bay',
@@ -51,7 +110,46 @@ const Flow = (() => {
     'Solar Drift',
     'Midnight Run',
     'Final Overdrive',
+    'Glacier Run',
+    'Aurora Lake',
+    'Whiteout Pass',
+    'Crystal Fjord',
+    'Crown of Ice',
+    'Cinder Road',
+    'Obsidian Falls',
+    'The Caldera',
+    'Magma Foundry',
+    'Inferno Peak',
+    'Orbit Break',
+    'Twin Moons',
+    'Nebula Drift',
+    'Gravity Well',
+    'Event Horizon',
   ];
+  const regions = [
+    { name: 'Neon Coast', color: '#51f7ff', tip: 'Build your squad and collect weapon evolutions.' },
+    { name: 'Afterglow', color: '#ff86ce', tip: 'Use the wider gap in every fourth wave to regroup.' },
+    {
+      name: 'Frostlands',
+      color: '#8deaff',
+      hazard: 'Icefall',
+      tip: 'Icefall locks onto your lane. Move once the warning appears.',
+    },
+    {
+      name: 'Ember Peaks',
+      color: '#ff9d59',
+      hazard: 'Lava surge',
+      tip: 'Two vents erupt at once. Look for an open lane between them.',
+    },
+    {
+      name: 'Starfall',
+      color: '#c3a0ff',
+      hazard: 'Rift collapse',
+      tip: 'Move through the single gap between the two rift walls.',
+    },
+  ];
+  const regionFor = (level) => regions[Math.floor((level - 1) / 5)];
+  const grades = ['D', 'C', 'B', 'A', 'S', 'S+'];
   const bosses = [
     {
       name: 'The Warden',
@@ -433,6 +531,7 @@ const Flow = (() => {
       coins: 0,
       levels: 1,
       cleared: 0,
+      grades: Object.fromEntries(presets.map((p) => [p.id, zones.map(() => '')])),
       up: [0, 0, 0],
       best: [0, 0, 0, 0],
       preset: 'normal',
@@ -469,6 +568,11 @@ const Flow = (() => {
         data.discovered = weapons.map((_, i) => o.discovered?.[i] === true);
         data.cleared = num(o.cleared, zones.length);
         data.levels = Math.min(data.cleared + 1, zones.length);
+        for (const p of presets)
+          for (let i = 0; i < data.cleared; i++) {
+            const grade = o.grades?.[p.id]?.[i];
+            if (grades.includes(grade)) data.grades[p.id][i] = grade;
+          }
         for (let i = 0; i < 3; i++) {
           data.up[i] = num(o.up?.[i], limits[i]);
           data.best[i] = num(o.best?.[i]);
@@ -539,6 +643,12 @@ const Flow = (() => {
       Object.assign(this, {
         mode,
         level,
+        region: mode === 0 ? regionFor(level) : null,
+        nextHazard: 9,
+        hazards: 0,
+        // Permanent upgrades cap near the original finale. Keep new regions
+        // challenging without compounding boss health and XP costs 15 more times.
+        stagePower: Math.min(level - 1, 9) + Math.max(0, level - 10) * 0.18,
         captain: this.data.captain,
         build: this.data.builds[this.data.captain].slice(),
         masteryStart: this.data.mastery[this.data.captain],
@@ -560,6 +670,21 @@ const Flow = (() => {
         preset: presets.find((p) => p.id === this.data.preset),
         previousBest: scoresFor(this.data)[mode],
         damageDealt: 0,
+        weaponDamage: weapons.map(() => 0),
+        perkDamage: {},
+        lost: 0,
+        deathCause: '',
+        bossTimes: [],
+        mini: null,
+        miniSpawned: false,
+        legendPicks: 0,
+        legendDraft: false,
+        goldTime: 0,
+        freezeTime: 0,
+        rage: 0,
+        cursedBoost: false,
+        gateDeck: [],
+        blasts: [],
         criticalHits: 0,
         barrelsOpened: 0,
         overflowCoins: 0,
@@ -616,6 +741,7 @@ const Flow = (() => {
       });
       if (this.build[0] === 1) this.charge = 100;
       if (this.build[0] === 2) this.squad += 2;
+      this.initialSquad = this.squad;
       if (this.build[1] === 1) this.chargeRate = 1.3;
       if (mode === 3) {
         this.routeDeck = routes.map((_, i) => i);
@@ -681,6 +807,7 @@ const Flow = (() => {
       this.barrels = [];
       this.guards = [];
       this.splits = [];
+      this.blasts.length = 0;
       this.meteors = [];
       this.warning = this.vortex = null;
       this.combo = this.comboTime = this.wave = this.cycle = this.round = this.gateRow = 0;
@@ -710,11 +837,11 @@ const Flow = (() => {
         if (left < 0) break;
         count++;
       }
-      return count;
+      return count + this.legendPicks;
     }
     goalAt(rank) {
       // Later stages spawn much larger packs. Keep choices several waves apart.
-      const scale = this.mode === 3 ? 1.45 : this.mode === 0 ? 1 + (this.level - 1) * 0.34 : 1;
+      const scale = this.mode === 3 ? 1.45 : this.mode === 0 ? 1 + Math.min(this.level - 1, 9) * 0.34 : 1;
       // Keep the first pick and Boss Rush drops consistent. More enemies on Hard
       // and Nightmare should not trivialize those modes with a flood of cards.
       const growth =
@@ -738,8 +865,9 @@ const Flow = (() => {
       const n = this.arsenal.length;
       return this.equip(this.arsenal[(this.arsenal.indexOf(this.gun) + dir + n) % n]);
     }
-    checkEvolution(gun) {
-      if (!this.arsenal.includes(gun) || this.evolved[gun] || !this.perks[evolutions[gun].card]) return;
+    checkEvolution(gun, force = false) {
+      if (!this.arsenal.includes(gun) || this.evolved[gun] || (!force && !this.perks[evolutions[gun].card]))
+        return;
       this.evolved[gun] = true;
       this.data.discovered[gun] = true;
       this.equip(gun);
@@ -754,7 +882,24 @@ const Flow = (() => {
       );
     }
     deal() {
-      if (this.outcome || this.choices || this.routeOptions || this.xp < this.xpGoal) return;
+      if (this.outcome || this.choices || this.routeOptions) return;
+      if (this.legendPicks) {
+        this.legendDraft = true;
+        this.choices = cards.filter(
+          (c) => c.tier === 3 && !this.perks[c.id] && (c.id !== 'gates' || this.gatesRemaining),
+        );
+        for (const [id, name, desc] of [
+          ['shield', 'Citadel', 'Block three hits'],
+          ['power', 'Overkill', '+60% damage'],
+          ['bounty', 'Treasure Vault', '2× coins · 120 kills'],
+        ]) {
+          if (this.choices.length === 3) break;
+          this.choices.push({ id, name, desc, stacks: 3, tier: 3 });
+        }
+        this.emit('level', this.rank);
+        return;
+      }
+      if (this.xp < this.xpGoal) return;
       const pool = cards.filter(
         (c) =>
           (!c.max || this.perks[c.id] < c.max) &&
@@ -764,7 +909,7 @@ const Flow = (() => {
       this.choices = [];
       // Give each collected weapon one guaranteed opportunity, then use weighted draws.
       const candidate = [this.gun, ...this.arsenal].find(
-        (g) => !this.offered.has(g) && !this.perks[evolutions[g].card],
+        (g) => !this.evolved[g] && !this.offered.has(g) && !this.perks[evolutions[g].card],
       );
       if (candidate !== undefined) {
         this.offered.add(candidate);
@@ -793,21 +938,27 @@ const Flow = (() => {
       const card = this.choices?.[index];
       if (!card || this.outcome || this.routeOptions) return false;
       this.choices = null;
-      this.xp -= this.xpGoal;
-      this.rank++;
+      if (this.legendDraft) {
+        this.legendPicks--;
+        this.legendDraft = false;
+      } else {
+        this.xp -= this.xpGoal;
+        this.rank++;
+      }
+      const stacks = card.stacks || 1;
       const id = card.id;
-      this.perks[id]++;
+      this.perks[id] += stacks;
       if (id === 'recruits') {
         // A green gate may fill the formation while this pick is pending.
         if (this.squad === 15) this.shields++;
         else this.squad = Math.min(15, this.squad + 3);
       }
-      if (id === 'shield') this.shields++;
-      if (id === 'bounty') this.bounty += 40;
+      if (id === 'shield') this.shields += stacks;
+      if (id === 'bounty') this.bounty += 40 * stacks;
       if (id === 'gates') {
         if (!this.gatesRemaining && this.boost <= 1) this.shields++;
-        for (const gate of this.gates) if (gate.kind !== 'loss') gate.value *= 2;
-        if (this.boost > 1) this.boost *= 2;
+        for (const gate of this.gates) if (gate.kind === 'multi' || gate.kind === 'add') gate.value *= 2;
+        if (this.boost > 1 && !this.cursedBoost) this.boost *= 2;
       }
       this.emit('pick', card, this.x, 0);
       const gun = evolutions.findIndex((e) => e.card === id);
@@ -817,7 +968,7 @@ const Flow = (() => {
     }
     get difficulty() {
       return (
-        (this.mode === 3 ? 1 + this.bosses * 3.1 : this.mode === 0 ? this.level - 1 : this.bosses * 1.35) +
+        (this.mode === 3 ? 1 + this.bosses * 3.1 : this.mode === 0 ? this.stagePower : this.bosses * 1.35) +
         this.time * 0.009
       );
     }
@@ -826,7 +977,9 @@ const Flow = (() => {
         ? 22 + this.bosses * 3
         : this.mode === 2
           ? 0
-          : 34 + Math.min(16, (this.level - 1) * 2);
+          : 34 +
+            Math.min(16, (this.level - 1) * 2) +
+            (this.region?.hazard ? 2 * Math.ceil((this.level - 10) / 5) : 0);
     }
     get speed() {
       return 5.7 + Math.min(4, this.difficulty * 0.32);
@@ -844,6 +997,13 @@ const Flow = (() => {
       if (this.routeId === 4) options[0] = ['add', 1];
       if (triple) options.push(['loss', n === 0 ? 1 : 1 + Math.floor(this.rand() * 3)]);
       else if (n % 3 === 2 && this.squad > 2) options[1] = ['loss', 2];
+      if (n > 0 && n % 3 !== 1) {
+        if (!this.gateDeck.length) this.gateDeck = Object.keys(tactical);
+        const kind = this.gateDeck.splice(Math.floor(this.rand() * this.gateDeck.length), 1)[0];
+        if (!triple && this.squad <= 2) options.push([kind, 1]);
+        else if (triple && n % 2 === 0) options[0] = [kind, 1];
+        else options[options.length - 1] = [kind, 1];
+      }
       if (n === 0) options.unshift(options.splice(1, 1)[0]);
       else
         for (let i = options.length - 1; i > 0; i--) {
@@ -854,7 +1014,7 @@ const Flow = (() => {
       options.forEach(([kind, value], i) =>
         this.gates.push({
           kind,
-          value: this.perks.gates && kind !== 'loss' ? value * 2 : value,
+          value: this.perks.gates && (kind === 'add' || kind === 'multi') ? value * 2 : value,
           x: -6 + width * (i + 0.5),
           w: width,
           z,
@@ -871,7 +1031,7 @@ const Flow = (() => {
       const upgrades =
         this.data.up[0] * 0.032 +
         this.data.up[1] * 0.024 +
-        (this.bonus - 1) * 0.32 +
+        (this.bonus - 1 + this.rage) * 0.32 +
         (this.haste - 1) +
         p.power * 0.09 +
         p.rapid * 0.08 +
@@ -907,13 +1067,38 @@ const Flow = (() => {
         speed: stats.speed + this.rand() * 1.1,
         age: 0,
         escort: 0,
+        mini: false,
+        mutation: null,
+        armor: 0,
+        healDelay: 0,
+        summonIn: 1.55,
+        recoil: 0,
+        stagger: 0,
         spent: false,
         dashX: null,
         dash: 0,
         home: x,
       });
     }
+    mutate(e, id) {
+      e.mutation = id;
+      if (id === 'armored') e.armor = e.max * 0.65;
+      return e;
+    }
+    spawnMini() {
+      const e = this.spawnEnemy(0, 27, ELITE);
+      if (!e) return;
+      this.miniSpawned = e.mini = true;
+      this.mini = e;
+      e.name = this.data.skin === 'outbreak' ? 'Gravekeeper' : 'Siege Sentinel';
+      e.hp = e.max =
+        1150 * (1 + 0.48 * this.difficulty) * (1 + 1.6 * this.pressure) * Math.sqrt(this.preset.bossHP);
+      e.r = 1.36;
+      e.attack = 1.5;
+      this.emit('mini', e.name, e.x, e.z);
+    }
     spawnWave() {
+      const start = this.enemies.n;
       const d = this.difficulty,
         pressure = this.pressure;
       // Leave space for a boss, escorts, special formations and swarmer splits.
@@ -939,6 +1124,24 @@ const Flow = (() => {
           if (Math.abs(x - gap) < gapHalf || this.rand() < 0.1) continue;
           const type = this.wave < 1 ? 0 : this.rand() < tankChance ? 2 : this.rand() < 0.19 ? 1 : 0;
           this.spawnEnemy(x, this.wave === 0 ? 26 + j * 1.5 : 39 + j * 1.5 + this.rand(), type, pressure);
+        }
+      }
+      // Mutate a few ordinary units, leaving the opening wave and the escape lane intact.
+      const count = this.enemies.n - start;
+      if (this.wave > 0 && count > 0) {
+        const picks = Math.min(count, 1 + Math.floor(d * 0.36 + pressure * 2));
+        for (let i = 0; i < picks; i++) {
+          const index = start + Math.floor(((i + this.rand()) * count) / picks);
+          // Regional packs have a signature mutation, with the other rolls left random.
+          const mutation =
+            i === 0 && this.region?.hazard && this.wave % 2 === 1
+              ? this.level <= 15
+                ? 'armored'
+                : this.level <= 20
+                  ? 'explosive'
+                  : 'summon'
+              : mutationKeys[Math.floor(this.rand() * 4)];
+          this.mutate(this.enemies.items[index], mutation);
         }
       }
       // Add small, readable formations rather than rolling every slot independently.
@@ -1002,9 +1205,9 @@ const Flow = (() => {
     recruit(n) {
       const added = Math.min(n, 15 - this.squad);
       this.squad += added;
-      const coins = (n - added) * recruitValue;
+      const coins = this.earn((n - added) * recruitValue);
       this.overflowCoins += coins;
-      this.earn(coins);
+
       return [added ? '+' + added + ' squad' : '', coins ? '+' + coins + ' coins' : '']
         .filter(Boolean)
         .join(' · ');
@@ -1027,17 +1230,52 @@ const Flow = (() => {
         label = '+25% damage';
       }
       if (b.kind === 'coins') {
-        this.earn(30);
-        label = '+30 coins';
+        label = '+' + this.earn(30) + ' coins';
       }
       this.emit('reward', label, b.x, b.z);
       if (b.kind === 'weapon') this.checkEvolution(b.gun);
     }
     earn(n) {
+      if (this.goldTime > 0) n *= 2;
       this.coins += n;
       this.data.coins += n;
+      return n;
     }
-    hurt(n, sourceX = this.x) {
+    get recruited() {
+      return this.squad + this.lost - this.initialSquad;
+    }
+    get grade() {
+      const progress =
+        this.outcome === 'win'
+          ? 1
+          : this.mode === 2
+            ? this.bosses / 5
+            : this.mode === 3
+              ? (this.bosses + this.progress * 0.7) / 3
+              : this.mode === 1
+                ? Math.min(1, this.bosses / 3)
+                : this.progress * 0.7;
+      const score =
+        65 * progress +
+        Math.min(20, this.peakCombo * 0.4) +
+        15 * Math.max(0, 1 - this.lost / Math.max(1, this.initialSquad + this.recruited));
+      return score >= 96
+        ? 'S+'
+        : score >= 90
+          ? 'S'
+          : score >= 78
+            ? 'A'
+            : score >= 60
+              ? 'B'
+              : score >= 40
+                ? 'C'
+                : 'D';
+    }
+    get topPerk() {
+      const best = Object.keys(this.perkDamage).sort((a, b) => this.perkDamage[b] - this.perkDamage[a])[0];
+      return cards.find((c) => c.id === best)?.name || (best === 'rage' ? 'Berserker' : '—');
+    }
+    hurt(n, sourceX = this.x, reason = 'Enemy hit') {
       if (this.hitTime > 0 || this.outcome) return;
       if (this.active > 0 && this.captain === 0) {
         this.hitTime = 0.18;
@@ -1053,21 +1291,60 @@ const Flow = (() => {
       this.combo = this.comboTime = 0;
       n = Math.min(this.squad, n);
       this.squad -= n;
+      this.lost += n;
       this.hitTime = 0.72;
       this.emit('hurt', n, this.x, 0, sourceX - this.x);
-      if (!this.squad) this.finish(false);
+      if (!this.squad) {
+        this.deathCause = reason;
+        this.finish(false);
+      }
     }
     cross(g) {
       if (g.kind === 'loss') {
         this.hitTime = 0;
-        this.hurt(g.value, g.x);
+        this.hurt(g.value, g.x, 'Red gate');
+        return;
+      }
+      if (g.kind === 'berserker' && this.squad < 3) {
+        g.reward = 'Need 3 soldiers';
+        this.emit('gate', g, g.x, 0);
         return;
       }
       this.gatesTaken++;
       this.recharge(8);
       if (g.kind === 'add') g.reward = this.recruit(g.value);
-      else {
-        this.boost = g.value;
+      else if (g.kind === 'golden') {
+        this.goldTime = 10;
+        g.reward = 'Double coins · 10s';
+      } else if (g.kind === 'freeze') {
+        this.freezeTime = 5;
+        g.reward = 'Enemies slowed · 5s';
+      } else if (g.kind === 'shield') {
+        this.shields += 2;
+        g.reward = '+2 shields';
+      } else if (g.kind === 'evolution') {
+        if (this.evolved[this.gun]) {
+          this.shields++;
+          g.reward = 'Already evolved · +1 shield';
+        } else {
+          this.checkEvolution(this.gun, true);
+          g.reward = this.weaponName;
+        }
+      } else if (g.kind === 'berserker') {
+        this.squad -= 2;
+        this.lost += 2;
+        this.rage += 0.5;
+        g.reward = '−2 squad · +50% damage';
+      } else {
+        this.cursedBoost = g.kind === 'cursed';
+        if (this.cursedBoost) {
+          g.reward = '×10 volley · Elite horde';
+          for (let i = 0; i < 8; i++) {
+            const unit = this.spawnEnemy(((i % 4) - 1.5) * 2.65, 26 + Math.floor(i / 4) * 4, ELITE);
+            if (unit && i % 2 === 0) this.mutate(unit, mutationKeys[i / 2]);
+          }
+        }
+        this.boost = this.cursedBoost ? 10 : g.value;
         this.boostTime = 3.25;
       }
       this.emit('gate', g, g.x, 0);
@@ -1105,6 +1382,7 @@ const Flow = (() => {
             z: z + 0.43,
             vx,
             evolved,
+            extra: i >= base && !fan,
             pulse,
             critical: this.volleys % 8 === 0 || (turbo && this.build[2] === 1),
             splash: !!this.perks.blast && (pulse || this.gun === 4),
@@ -1115,6 +1393,7 @@ const Flow = (() => {
               packed *
               (1 + this.data.up[0] * 0.15) *
               this.bonus *
+              (1 + this.rage) *
               (1 + 0.2 * this.perks.power) *
               (fan ? 0.5 : i < base ? 1 : 0.35),
             pierce: evolved && this.gun === 3 ? 5 : gatling && pulse ? 2 : w.pierce || 1,
@@ -1163,7 +1442,10 @@ const Flow = (() => {
       b.exposed = 1.5;
       this.emit('exposed', b.variant, b.x, b.z);
     }
-    damage(e, power, critical = false) {
+    credit(id, n) {
+      if (n > 0) this.perkDamage[id] = (this.perkDamage[id] || 0) + n;
+    }
+    damage(e, power, critical = false, gun = -1, perk = null) {
       if (e.hp <= 0 || this.outcome || this.routeOptions) return;
       if (critical) {
         power *= 1.5;
@@ -1173,10 +1455,37 @@ const Flow = (() => {
       else if (this.protectedBy(e)) power *= 0.4;
       if (this.warning?.owner === e && this.warning.spell === 'charge') power *= 0.4;
       if (e.type === BOSS && (e.recovery > 0 || e.exposed > 0)) power *= 1.5;
-      this.damageDealt += Math.min(e.hp, power);
+      const absorbed = Math.min(e.armor, power);
+      if (absorbed) {
+        e.armor -= absorbed;
+        if (!e.armor) this.emit('break', 1, e.x, e.z);
+      }
+      const dealt = Math.min(e.hp + absorbed, power);
+      this.damageDealt += dealt;
+      if (gun >= 0) {
+        this.weaponDamage[gun] += dealt;
+        // Marginal estimates for passive bonuses, capped by actual health removed.
+        if (this.perks.power) this.credit('power', dealt * (1 - 1 / (1 + 0.2 * this.perks.power)));
+        if (this.perks.rapid) this.credit('rapid', dealt * (1 - 1 / (1 + 0.25 * this.perks.rapid)));
+        if (this.rage) this.credit('rage', (dealt * this.rage) / (1 + this.rage));
+      }
+      if (perk) this.credit(perk, dealt);
+      if (
+        !e.mini &&
+        !e.escort &&
+        e.type !== BOSS &&
+        e.type !== DRONE &&
+        e.stagger <= 0 &&
+        (critical || gun === 4 || power >= e.max * 0.32)
+      ) {
+        e.recoil = 0.65;
+        e.stagger = 0.58;
+      }
+      e.healDelay = 0.42;
+      power -= absorbed;
       e.hp -= power;
       e.flash = 0.065;
-      this.emit('hit', Math.ceil(power), e.x, e.z, e.type, critical);
+      this.emit('hit', Math.ceil(power + absorbed), e.x, e.z, e.type, critical);
       if (e.hp > 0) {
         const w = this.warning;
         if (
@@ -1199,10 +1508,19 @@ const Flow = (() => {
         }
         return;
       }
+      if (e.mutation === 'explosive') {
+        this.blasts.push({ x: e.x, z: e.z, power: e.max * 1.35 });
+        this.emit('boom', 1, e.x, e.z);
+      }
+      if (e.mini) {
+        this.mini = null;
+        this.legendPicks++;
+        this.bossTimes.push({ name: e.name, seconds: e.age });
+        this.emit('legend', e.name, e.x, e.z);
+      }
       if (e.type === SWARM) this.splits.push({ x: e.x, z: Math.max(3, e.z) });
       if (e.type === ELITE) {
         this.elites++;
-        this.emit('elite', this.bounty ? 40 : 20, e.x, e.z);
       }
       if (this.warning?.owner === e) this.warning = null;
       const stats = enemies[e.type];
@@ -1220,10 +1538,14 @@ const Flow = (() => {
       if ([5, 10, 20, 35].includes(this.combo)) this.emit('combo', this.scoreFactor);
       this.xp += stats.xp;
       if (e.type === 3 && this.mode === 2) this.xp = Math.max(this.xp, this.xpGoal);
-      this.earn(stats.coins * (this.bounty ? 2 : 1));
+      const coins = this.earn(stats.coins * (this.bounty ? 2 : 1));
+      if (coins) this.emit('coins', coins, e.x, e.z);
+      if (e.type === ELITE && !e.mini) this.emit('elite', coins, e.x, e.z);
+
       if (this.bounty) this.bounty--;
-      this.emit('kill', e.type, e.x, e.z);
+      this.emit('kill', e.type, e.x, e.z, gun);
       if (e.type === 3) {
+        this.bossTimes.push({ name: e.name, seconds: e.age });
         this.bosses++;
         if (this.routeId === 5) this.earn(200);
         for (const guard of this.guards) if (guard.escort) guard.hp = 0;
@@ -1244,7 +1566,7 @@ const Flow = (() => {
       }
     }
     // Secondary hits cannot recursively trigger another chain or ricochet.
-    link(first, power, count, kind) {
+    link(first, power, count, kind, gun = -1, perk = null) {
       const visited = [first];
       let from = first;
       for (let hop = 0; hop < count && !this.outcome; hop++) {
@@ -1261,7 +1583,7 @@ const Flow = (() => {
         }
         if (!best) break;
         this.emit(kind, { x: best.x, z: best.z }, from.x, from.z);
-        this.damage(best, power);
+        this.damage(best, power, false, gun, perk);
         visited.push(best);
         if (kind !== 'shard') from = best;
       }
@@ -1306,7 +1628,12 @@ const Flow = (() => {
         for (let j = 0; j < this.enemies.n; j++) {
           const e = this.enemies.items[j];
           if ((m.x - e.x) ** 2 + (m.z - e.z) ** 2 < (2.35 + e.r) ** 2)
-            this.damage(e, 70 * (1 + this.data.up[0] * 0.15) * this.bonus * (1 + 0.2 * this.perks.power));
+            this.damage(
+              e,
+              70 * (1 + this.data.up[0] * 0.15) * this.bonus * (1 + this.rage) * (1 + 0.2 * this.perks.power),
+              false,
+              4,
+            );
         }
       }
       if (this.perks.hole && this.time >= this.holeReady) {
@@ -1322,10 +1649,11 @@ const Flow = (() => {
         v.z = Math.max(5, v.z - dt * this.speed * 0.58);
         for (let i = 0; i < this.enemies.n; i++) {
           const e = this.enemies.items[i];
-          if (e.hp <= 0 || e.type === 3 || e.z < 0 || (v.x - e.x) ** 2 + (v.z - e.z) ** 2 > 49) continue;
+          if (e.hp <= 0 || e.mini || e.type === 3 || e.z < 0 || (v.x - e.x) ** 2 + (v.z - e.z) ** 2 > 49)
+            continue;
           e.x += (v.x - e.x) * dt * 4;
           e.z += (v.z - e.z) * dt * 5;
-          this.damage(e, dt * e.max * 0.38);
+          this.damage(e, dt * e.max * 0.38, false, -1, 'hole');
         }
         if ((v.life -= dt) <= 0) this.vortex = null;
       }
@@ -1336,7 +1664,8 @@ const Flow = (() => {
         this.emit('orbital', 1, c.x, c.z);
         for (let i = 0; i < this.enemies.n; i++) {
           const e = this.enemies.items[i];
-          if ((c.x - e.x) ** 2 + (c.z - e.z) ** 2 < 16) this.damage(e, e.type === 3 ? e.max * 0.12 : e.max);
+          if ((c.x - e.x) ** 2 + (c.z - e.z) ** 2 < 16)
+            this.damage(e, e.type === 3 || e.mini ? e.max * 0.12 : e.max, false, -1, 'orbital');
         }
       }
     }
@@ -1413,19 +1742,28 @@ const Flow = (() => {
           if (target.hp <= 0) this.reward(target);
         } else {
           const priority = p.gun === 0 && (target.type === BOSS || target.type === ELITE);
-          this.damage(target, priority ? p.power * (1 + weapons[0].priorityBonus) : p.power, p.critical);
-          if (this.perks.chain && this.time >= this.chainReady) {
+          this.damage(
+            target,
+            priority ? p.power * (1 + weapons[0].priorityBonus) : p.power,
+            p.critical,
+            p.gun,
+            p.extra ? 'multi' : null,
+          );
+          if ((this.perks.chain || (p.evolved && p.gun === 3)) && this.time >= this.chainReady) {
             const plasma = p.evolved && p.gun === 3;
             this.chainReady = this.time + (plasma ? 0.12 : 0.3);
             this.link(
               target,
-              p.power * (plasma ? 1.15 : 0.85) * this.perks.chain,
+              p.power * (plasma ? 1.15 : 0.85) * (this.perks.chain || 1),
               plasma ? 5 : 3,
               plasma ? 'plasma' : 'chain',
+              p.gun,
+              this.perks.chain ? 'chain' : null,
             );
           }
-          if (this.perks.bounce) this.link(target, p.power * 0.5, this.perks.bounce, 'bounce');
-          if (p.evolved && p.gun === 2) this.link(target, p.power * 0.38, 3, 'shard');
+          if (this.perks.bounce)
+            this.link(target, p.power * 0.5, this.perks.bounce, 'bounce', p.gun, 'bounce');
+          if (p.evolved && p.gun === 2) this.link(target, p.power * 0.38, 3, 'shard', p.gun);
         }
         if (p.evolved && p.gun === 4) this.queueMeteors(p.x, near);
         const rocket = p.gun === 4;
@@ -1437,7 +1775,13 @@ const Flow = (() => {
             if (e === target || e.hp <= 0 || dist2 >= r * r) continue;
             // Full rocket splash in the core. Reduce damage toward the rim.
             const falloff = clamp((Math.sqrt(dist2) - 1.55) / (r - 1.55), 0, 1);
-            this.damage(e, p.power * (rocket ? 0.75 - 0.6 * falloff : 0.35));
+            this.damage(
+              e,
+              p.power * (rocket ? 0.75 - 0.6 * falloff : 0.35),
+              false,
+              p.gun,
+              !rocket || dist2 >= weapons[4].radius ** 2 ? 'blast' : null,
+            );
           }
           this.emit(rocket ? 'boom' : 'splash', 1, p.x, near);
         }
@@ -1483,9 +1827,37 @@ const Flow = (() => {
       if ((w.time -= dt) > 0) return;
       this.warning = null;
       const hit = w.lanes.find((l) => Math.abs(this.x - l.x) < l.width / 2);
-      if (hit) this.hurt(w.damage, hit.x);
-      for (const lane of w.lanes) this.emit('beam', lane.width, lane.x, 0);
+      if (hit) this.hurt(w.damage, hit.x, w.label);
+      if (w.regional) this.emit('terrain', w.lanes);
+      else for (const lane of w.lanes) this.emit('beam', lane.width, lane.x, 0);
       this.emit('boom', 2, w.lanes[0].x, 0);
+    }
+    regionStrike() {
+      if (!this.region?.hazard || this.warning || this.boss || this.mini) return;
+      const aim = clamp(this.x, -4.25, 4.25);
+      const rank = (this.level - 1) % 5;
+      let lanes;
+      if (this.level <= 15) lanes = [{ x: aim, width: 3.1 + rank * 0.25 }];
+      else if (this.level <= 20) {
+        const other = aim > 0 ? Math.min(-1.6, aim - 5.8) : Math.max(1.6, aim + 5.8);
+        lanes = [
+          { x: aim, width: 2.55 },
+          { x: clamp(other, -4.65, 4.65), width: 2.55 },
+        ];
+      } else {
+        const gap = [-3.45, 0, 3.45][(this.hazards * 2 + rank) % 3],
+          half = 1.65 - rank * 0.09;
+        const left = gap - half,
+          right = gap + half;
+        lanes = [
+          { x: (left - 6) / 2, width: 6 + left },
+          { x: (right + 6) / 2, width: 6 - right },
+        ];
+      }
+      this.warn(null, this.region.hazard, lanes, 1.65 - rank * 0.06, 2);
+      this.warning.regional = true;
+      this.hazards++;
+      this.nextHazard = this.cycle + 12 - rank * 0.8;
     }
     sectorStrike() {
       // The road targets the lane at the start of the warning. Keep an escape
@@ -1612,7 +1984,7 @@ const Flow = (() => {
       const hit = (w.beam ? [w.beam] : w.lanes).find((l) => Math.abs(this.x - l.x) < l.width / 2);
       if (hit && !w.spent) {
         w.spent = true;
-        this.hurt(w.damage, hit.x);
+        this.hurt(w.damage, hit.x, w.label);
       }
       if (w.time <= 0) {
         this.warning = null;
@@ -1735,7 +2107,41 @@ const Flow = (() => {
       }
     }
     advanceEnemy(e, dt) {
+      if (this.freezeTime > 0 && !e.mini) dt *= 0.35;
       e.age += dt;
+      if (e.mini) {
+        e.z = Math.max(14, e.z - dt * 10);
+        e.x = 2.7 * Math.sin(e.age * 0.86);
+        if (e.age >= e.attack && !this.warning) {
+          this.warn(
+            e,
+            this.data.skin === 'outbreak' ? 'Grave rupture' : 'Siege pulse',
+            [{ x: clamp(this.x, -4.5, 4.5), width: 3.2 }],
+            1.35,
+            2,
+          );
+          e.attack = e.age + 3.8;
+        }
+        return;
+      }
+      e.stagger -= dt;
+      if (e.recoil > 0) {
+        const step = Math.min(e.recoil, dt * 13);
+        e.z += step;
+        e.recoil -= step;
+      }
+      if (e.mutation === 'regen' && (e.healDelay -= dt) <= 0)
+        e.hp = Math.min(e.max, e.hp + dt * e.max * 0.14);
+      if (
+        e.mutation === 'summon' &&
+        (e.summonIn -= dt) <= 0 &&
+        e.z > 3 &&
+        this.enemies.n < enemyCapacity - 12
+      ) {
+        this.splits.push({ x: e.x, z: e.z });
+        e.summonIn = 2;
+        this.emit('summon', 1, e.x, e.z);
+      }
       if (e.escort && this.boss) {
         e.x = this.boss.x + e.escort * 2.15;
         e.z = this.boss.z - 2;
@@ -1799,13 +2205,23 @@ const Flow = (() => {
       this.round = Math.max(0, this.round - dt);
       if (!this.round) this.cycle += dt;
       this.hitTime = Math.max(0, this.hitTime - dt);
+      this.goldTime = Math.max(0, this.goldTime - dt);
+      this.freezeTime = Math.max(0, this.freezeTime - dt);
       if ((this.boostTime -= dt) <= 0) this.boost = 1;
       const max = this.squad > 3 ? 4.4 : this.squad > 1 ? 4.95 : 5.55;
       const dx = clamp(this.target, -max, max) - this.x;
       this.velocity = clamp(dx * 16, -15, 15);
       this.x += this.velocity * dt;
       if (!this.boss && !this.round) {
-        if (this.cycle >= this.duration) this.spawnBoss();
+        if (
+          this.mode === 0 &&
+          this.level >= 4 &&
+          !this.miniSpawned &&
+          this.progress >= 0.5 &&
+          this.progress < 1
+        )
+          this.spawnMini();
+        if (this.cycle >= this.duration && !this.mini) this.spawnBoss();
         else {
           if (
             this.mode === 3 &&
@@ -1814,7 +2230,19 @@ const Flow = (() => {
             this.cycle < this.duration - 2
           )
             this.sectorStrike();
-          if (this.cycle >= this.nextWave && this.cycle < this.duration - 4) this.spawnWave();
+          if (
+            this.region?.hazard &&
+            this.cycle >= this.nextHazard &&
+            this.cycle < this.duration - 4 &&
+            Math.abs(this.cycle - this.duration / 2) > 3
+          )
+            this.regionStrike();
+          if (
+            this.cycle >= this.nextWave &&
+            (!this.mini || this.mini.age > 3) &&
+            this.cycle < this.duration - 4
+          )
+            this.spawnWave();
           if (this.cycle >= this.nextGate && this.cycle < this.duration - 35 / this.speed - 3.7) {
             this.row(35);
             this.nextGate += 4.75;
@@ -1852,7 +2280,7 @@ const Flow = (() => {
           e.z > -0.7 &&
           Math.abs(e.x - this.x) < e.r + 0.53 + Math.min(0.95, this.squad * 0.1)
         ) {
-          this.hurt(e.type === 2 ? 2 : 1, e.x);
+          this.hurt(e.type === 2 ? 2 : 1, e.x, roster(this.data.skin).enemies[e.type].name);
           this.emit('kill', e.type, e.x, e.z);
           this.removeEnemy(i);
         } else if (e.z < -3) this.removeEnemy(i);
@@ -1865,6 +2293,14 @@ const Flow = (() => {
       this.updateShots(dt);
       if (!this.outcome && !this.routeOptions) this.tickAbility(dt);
       if (!this.outcome && !this.routeOptions) this.special(dt);
+      // Resolve chain reactions iteratively, without recursing through pooled enemies.
+      for (const blast of this.blasts) {
+        for (let i = 0; i < this.enemies.n; i++) {
+          const e = this.enemies.items[i];
+          if ((e.x - blast.x) ** 2 + (e.z - blast.z) ** 2 < 10.24) this.damage(e, blast.power);
+        }
+      }
+      this.blasts.length = 0;
       // Split only after all impacts resolve so the original explosion cannot erase the offspring.
       if (!this.outcome)
         for (const spawn of this.splits) {
@@ -1887,6 +2323,9 @@ const Flow = (() => {
         if (this.mode === 0) {
           this.data.cleared = Math.max(this.level, this.data.cleared);
           this.data.levels = Math.min(zones.length, this.data.cleared + 1);
+          const records = this.data.grades[this.preset.id];
+          if (grades.indexOf(this.grade) > grades.indexOf(records[this.level - 1]))
+            records[this.level - 1] = this.grade;
         }
       }
       this.recordBest();
@@ -1895,6 +2334,8 @@ const Flow = (() => {
   }
   return {
     Run,
+    tactical,
+    mutations,
     Pool,
     enemyCapacity,
     roster,
@@ -1908,6 +2349,8 @@ const Flow = (() => {
     limits,
     price,
     zones,
+    regions,
+    regionFor,
     weapons,
     enemies,
     bosses,

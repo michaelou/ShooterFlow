@@ -24,6 +24,7 @@ const { pathToFileURL } = require('node:url');
     );
     await page.screenshot({ path: 'tests/menu.png' });
     await page.click('[data-act=campaign]');
+    await page.click('[data-act=start]');
     await page.waitForFunction(() => run.time > 0.72);
     await page.screenshot({ path: 'tests/play.png' });
     await page.keyboard.press('Escape');

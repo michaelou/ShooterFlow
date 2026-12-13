@@ -31,6 +31,10 @@ function landscape(w, h, center, horizon, seed = 8, theme = 0, outbreak = false)
   g.scale(h, h);
   w /= h;
   center *= w;
+  if (theme >= 10) {
+    Worlds.paint(g, w, center, horizon, theme, random, { grad, rect, shape, halo });
+    return c;
+  }
   const palette = theme % 5;
   const cold = palette === 1 || theme === 4 || theme === 8;
   const seaLight = cold ? '#46eaff' : '#ff52bc';
